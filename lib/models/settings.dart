@@ -754,7 +754,7 @@ class MasqueSettings {
   /// Registered on first MASQUE connect (free); shared by every owner device.
   final MasqueAccount? account;
 
-  static const defaultSni = 'speed.cloudflare.com';
+  static const defaultSni = 'chatgpt.com';
 
   const MasqueSettings({
     this.transport = 'h2',
@@ -774,7 +774,7 @@ class MasqueSettings {
     const d = MasqueSettings();
     return MasqueSettings(
       transport: j['transport'] == 'h3' ? 'h3' : d.transport,
-      sni: _str(j['sni'], d.sni),
+      sni: _str(j['sni'], d.sni) == 'speed.cloudflare.com' ? d.sni : _str(j['sni'], d.sni),
       tlsFingerprint: _str(j['tlsFingerprint'], d.tlsFingerprint),
       endpoints: _strList(j['endpoints'], d.endpoints),
       speedTestInterval: _int(j['speedTestInterval'], d.speedTestInterval),
