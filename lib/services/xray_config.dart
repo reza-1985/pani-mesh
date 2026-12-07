@@ -1672,6 +1672,7 @@ class XrayConfigBuilder {
         'security': 'tls',
         'tlsSettings': {
           'serverName': _masque.sni,
+          if (_masque.sni != 'speed.cloudflare.com') 'allowInsecure': true,
           'alpn': [h3 ? 'h3' : 'h2'],
           if (!h3) 'fingerprint': _masque.tlsFingerprint,
           if (!h3 && _masque.tlsFingerprint == 'unsafe')
