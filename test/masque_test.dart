@@ -132,6 +132,7 @@ void main() {
     expect(stream['network'], 'masque');
     expect(stream['tlsSettings'], {
       'serverName': MasqueSettings.defaultSni,
+      'allowInsecure': true,
       'alpn': ['h2'],
       'fingerprint': 'firefox',
     });
@@ -172,6 +173,7 @@ void main() {
             as Map; // IPv6 off: the IPv4 endpoint
     expect(stream['tlsSettings'], {
       'serverName': MasqueSettings.defaultSni,
+      'allowInsecure': true,
       'alpn': ['h3'],
     });
     dump('masque_normal_h3', b.config);
