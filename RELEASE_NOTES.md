@@ -1,11 +1,7 @@
-# Pani Mesh 1.3.7
+# Pani Mesh 1.3.8
 
-- Synced with upstream `bia-pain-bache/BPB-VPN` v1.3.4 (23 commits), keeping the Pani Mesh theme, app icon, and Quick Settings tile label.
-- MASQUE settings are back to upstream defaults: SNI `speed.cloudflare.com`, no custom `allowInsecure` rule — this release tests the connection against clean upstream code.
+- MASQUE SNI presets: pick an SNI from a list of 30 (Cloudflare default `speed.cloudflare.com` first, then the collected domains) or type a custom one, in the MASQUE settings.
+- Auto-SNI: when connecting with MASQUE, the app tries SNIs in order (last working first, then the selected one, then the presets) until one connects; the winner is remembered and tried first next time. Your selected SNI is never changed.
 - Out-of-the-box WARP and MASQUE support.
-- Chain Proxy MUX is now optional: Xray-core removed global MUX and now only VLESS and VMess support it on TCP, WS and HTTPUpgrade transport.
-- Updated domain fronting config and Psiphon combination, fixed leaks and routing.
-- Fixed domain fronting ping bug.
-- Updated worker script to reduce races and errors. This worker update is optional but recommended.
-- Added Markdown renderer for better release notes readability.
-- Updated APK release artifacts (`pani-mesh-1.3.7-*.apk`).
+- Synced with upstream `bia-pain-bache/BPB-VPN` v1.3.4, keeping the Pani Mesh theme, app icon, and Quick Settings tile label.
+- Updated APK release artifacts (`pani-mesh-1.3.8-*.apk`).
