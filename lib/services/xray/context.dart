@@ -53,8 +53,18 @@ class XrayContext {
   MasqueSettings get masque => profile.masque;
   ServerlessSettings get serverless => profile.serverless;
 
-  /// The TLS server name the MASQUE outbound uses.
-  String get effectiveMasqueSni => masqueSni ?? masque.sni;
+  /// The TLS server name the MASQUE outbound uses. The Auto sentinel is
+  /// never a real server name, so it falls back to the default SNI.
+  String get effectiveMasqueSni {
+    final override = masqueSni;
+    if (override != null && override != MasqueSettings.sniAuto) {
+      return override;
+    }
+    final saved = masque.sni;
+    return saved == MasqueSettings.sniAuto
+        ? MasqueSettings.defaultSni
+        : saved;
+  }
 
   bool get isSlDns =>
       mode == ConnectionMode.serverless &&

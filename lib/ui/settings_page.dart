@@ -1591,8 +1591,11 @@ String prettyJson(Object value) =>
 
 /// Exports the profile (everything but the WARP account) as a JSON file: shared with an
 /// app or saved to Downloads. Device settings and the worker are never included.
-/// MASQUE SNI: pick one of the presets, or type a custom one. A custom SNI
-/// is stored as-is; the next auto-SNI run still tries the presets after it.
+/// MASQUE SNI: pick "Auto" to let the app choose, one of the presets, or
+/// type a custom one. A custom SNI is stored as-is; the next auto-SNI run
+/// still tries the presets after it. Whichever SNI ends up connecting is
+/// written back into the settings, so this tile always shows the SNI that
+/// actually connected.
 class _MasqueSniPref extends StatelessWidget {
   const _MasqueSniPref();
 
@@ -1602,11 +1605,16 @@ class _MasqueSniPref extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final value = state.readString('masque.sni');
+    final isAuto = MasqueSettings.isAuto(value);
     return ListTile(
       leading: const Icon(Symbols.host_rounded),
       title: const Text('SNI'),
       subtitle: Text(
-        value.isEmpty ? 'Not set' : value,
+        value.isEmpty
+            ? 'Not set'
+            : isAuto
+                ? 'Auto'
+                : value,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -1618,10 +1626,17 @@ class _MasqueSniPref extends StatelessWidget {
             title: const Text('SNI'),
             children: [
               RadioGroup<String>(
-                groupValue: presets.contains(value) ? value : null,
+                groupValue: isAuto || presets.contains(value) ? value : null,
                 onChanged: (v) => Navigator.of(context).pop(v),
                 child: Column(
                   children: [
+                    RadioListTile<String>(
+                      value: MasqueSettings.sniAuto,
+                      title: const Text('Auto'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                      ),
+                    ),
                     for (final s in presets)
                       RadioListTile<String>(
                         value: s,
@@ -1649,7 +1664,7 @@ class _MasqueSniPref extends StatelessWidget {
           final custom = await showTextInputDialog(
             context,
             title: 'SNI',
-            initial: presets.contains(value) ? '' : value,
+            initial: isAuto || presets.contains(value) ? '' : value,
             hint: MasqueSettings.defaultSni,
             validator: validateHost,
           );

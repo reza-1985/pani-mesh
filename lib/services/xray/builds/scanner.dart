@@ -5,8 +5,9 @@ import 'vless.dart';
 import 'warp.dart';
 
 /// The scanner VLESS outbound uses the same domain as Best Ping.
+/// Uses the effective SNI, so the Auto sentinel falls back to the default.
 String scannerDomain(XrayContext ctx, {required bool masque}) {
-  if (masque) return ctx.masque.sni;
+  if (masque) return ctx.effectiveMasqueSni;
   final selected = ctx.worker;
   if (selected == null) throw StateError('Deploy or select a worker first.');
   return selected.customDomain ?? selected.host;

@@ -807,6 +807,14 @@ class MasqueSettings {
 
   static const defaultSni = 'speed.cloudflare.com';
 
+  /// The SNI value that means "pick automatically": auto-SNI tries the
+  /// candidates until one connects, and the winner becomes the shown SNI.
+  /// Never a real server name: the config builder falls back to
+  /// [defaultSni] for it, so it must never reach the wire.
+  static const sniAuto = 'auto';
+
+  static bool isAuto(String sni) => sni == sniAuto;
+
   /// Preset TLS server names (SNIs) for MASQUE: the upstream default first,
   /// then the domains Reza collected. Auto-SNI tries them in this order.
   static const sniPresets = <String>[
@@ -843,12 +851,13 @@ class MasqueSettings {
   ];
 
   /// SNIs to try when connecting, in order: the last one that worked, then the
-  /// selected SNI, then the presets. Duplicates and blanks are dropped.
+  /// selected SNI, then the presets. Duplicates, blanks, and the Auto
+  /// sentinel are dropped.
   static List<String> sniCandidates({String? first, String? current}) {
     final out = <String>[];
     for (final s in [first, current, ...sniPresets]) {
       final v = (s ?? '').trim();
-      if (v.isNotEmpty && !out.contains(v)) out.add(v);
+      if (v.isNotEmpty && v != sniAuto && !out.contains(v)) out.add(v);
     }
     return out;
   }

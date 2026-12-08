@@ -506,6 +506,63 @@ void main() {
     expect(selected.where((s) => s == 'chatgpt.com').length, 1);
   });
 
+  test('Auto SNI: the sentinel is never tried or sent as a server name', () {
+    expect(MasqueSettings.sniAuto, 'auto');
+    expect(MasqueSettings.isAuto('auto'), isTrue);
+    expect(MasqueSettings.isAuto('chatgpt.com'), isFalse);
+    expect(MasqueSettings.sniPresets, isNot(contains('auto')));
+    // "Auto" means: last working first, then the presets — the sentinel
+    // itself is never a candidate.
+    final auto = MasqueSettings.sniCandidates(
+      first: 'grok.com',
+      current: 'auto',
+    );
+    expect(auto.first, 'grok.com');
+    expect(auto, isNot(contains('auto')));
+    expect(
+      auto.sublist(1),
+      MasqueSettings.sniPresets.where((s) => s != 'grok.com'),
+    );
+    expect(MasqueSettings.sniCandidates(current: 'auto'),
+        MasqueSettings.sniPresets);
+    // The sentinel survives a settings round-trip (it is a stored value).
+    final parsed = Profile.fromJson({
+      'masque': {'sni': 'auto'},
+    }).masque;
+    expect(parsed.sni, 'auto');
+    expect(Profile.fromJson({
+      'masque': {'sni': 'auto'},
+    }).toJson()['masque']['sni'], 'auto');
+  });
+
+  test('build with Auto SNI falls back to the default, never "auto"', () async {
+    final builder = XrayConfigBuilder(
+      Profile.fromJson(masque({'sni': 'auto'})),
+      const DeviceSettings(),
+      resolver: (host, {required bool ipv6}) async => const [],
+    );
+    final plain = await builder.build(ConnectionMode.masque);
+    for (final o in proxies(plain.config)) {
+      expect(
+        ((o['streamSettings'] as Map)['tlsSettings'] as Map)['serverName'],
+        MasqueSettings.defaultSni,
+      );
+    }
+    // An "auto" override is guarded the same way.
+    final overridden = await builder.build(
+      ConnectionMode.masque,
+      masqueSni: 'auto',
+    );
+    for (final o in proxies(overridden.config)) {
+      expect(
+        ((o['streamSettings'] as Map)['tlsSettings'] as Map)['serverName'],
+        MasqueSettings.defaultSni,
+      );
+    }
+    // The scanner domain falls back too.
+    expect(builder.scannerDomain(masque: true), MasqueSettings.defaultSni);
+  });
+
   test('auto-SNI settings round-trip through JSON', () {
     const d = MasqueSettings();
     expect(d.autoSni, isTrue);

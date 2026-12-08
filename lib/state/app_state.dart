@@ -666,15 +666,17 @@ class AppState extends ChangeNotifier {
   bool _autoSniCancelled = false;
 
   /// MASQUE with auto-SNI: tries the SNIs in order until one connects. The
-  /// winner is remembered so the next connect tries it first; the user's
-  /// selected SNI is left untouched. A bad SNI never reports connected (the
-  /// native side verifies the tunnel first), so a timed-out attempt means
-  /// "try the next one".
+  /// winner is remembered (tried first next time) and written into the
+  /// settings, so the settings page always shows the SNI that actually
+  /// connected. A bad SNI never reports connected (the native side verifies
+  /// the tunnel first), so a timed-out attempt means "try the next one".
   Future<void> _connectMasqueWithAutoSni() async {
     _autoSniCancelled = false;
+    final masque = profile.masque;
     final candidates = MasqueSettings.sniCandidates(
-      first: profile.masque.lastWorkingSni,
-      current: profile.masque.sni,
+      first: masque.lastWorkingSni,
+      // "Auto" means: no selected SNI, just the last working one + presets.
+      current: MasqueSettings.isAuto(masque.sni) ? null : masque.sni,
     );
     const maxAttempts = 6;
     const perAttempt = Duration(seconds: 12);
@@ -694,8 +696,9 @@ class AppState extends ChangeNotifier {
         continue;
       }
       if (await _waitForConnect(perAttempt)) {
-        // Connected: remember the winner (quietly, like the SSH host key).
-        if (sni != profile.masque.lastWorkingSni) _storeLastWorkingSni(sni);
+        // Connected: remember the winner and show it in settings (quietly,
+        // like the SSH host key).
+        _storeWinningSni(sni);
         return;
       }
       if (_autoSniCancelled) return;
@@ -738,10 +741,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Remembers a working SNI. Not a setting the user changed, so it doesn't
-  /// flag "reconnect needed" like [write] does.
-  void _storeLastWorkingSni(String sni) {
-    _stored = _stored.updated('masque.lastWorkingSni', sni);
+  /// Remembers a working SNI and makes it the shown SNI in settings, so the
+  /// settings page always shows the SNI that actually connected. Not a
+  /// setting the user changed, so it doesn't flag "reconnect needed" like
+  /// [write] does.
+  void _storeWinningSni(String sni) {
+    var stored = _stored;
+    if (sni != profile.masque.lastWorkingSni) {
+      stored = stored.updated('masque.lastWorkingSni', sni);
+    }
+    if (sni != profile.masque.sni) {
+      stored = stored.updated('masque.sni', sni);
+    }
+    _stored = stored;
     _profile = null;
     _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
   }
