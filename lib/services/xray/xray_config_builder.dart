@@ -50,6 +50,7 @@ class XrayConfigBuilder {
     ConnectionMode mode, {
     ExitNode exit = ExitNode.worker,
     bool exitType = false,
+    String? masqueSni,
   }) => XrayContext(
     profile: profile,
     device: device,
@@ -61,18 +62,22 @@ class XrayConfigBuilder {
     mode: mode,
     exit: exit,
     exitType: exitType,
+    masqueSni: masqueSni,
   );
 
   /// Serverless, SSH SOCKS, or a Best Ping balancer over every worker address/port (or WARP
-  /// endpoint). [variant] picks Worker's and WARP's config.
+  /// endpoint). [variant] picks Worker's and WARP's config. [masqueSni] overrides the MASQUE
+  /// outbound's TLS server name for one build (auto-SNI attempts).
   Future<XrayBuild> build(
     ConnectionMode mode, {
     ConnectionVariant variant = ConnectionVariant.normal,
+    String? masqueSni,
   }) => buildConnection(
     _context(
       mode,
       exit: exitFor(mode, device, profile.chains),
       exitType: mode == ConnectionMode.psiphon || mode == ConnectionMode.tor,
+      masqueSni: masqueSni,
     ),
     variant,
   );

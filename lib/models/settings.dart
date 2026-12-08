@@ -797,7 +797,61 @@ class MasqueSettings {
   /// Registered on first MASQUE connect (free); shared by every owner device.
   final MasqueAccount? account;
 
+  /// Try SNIs automatically when connecting: the app tries them in order
+  /// until one connects, instead of the user testing them one by one.
+  final bool autoSni;
+
+  /// The SNI that last connected successfully; tried first next time.
+  /// Never shown or edited in the UI.
+  final String lastWorkingSni;
+
   static const defaultSni = 'speed.cloudflare.com';
+
+  /// Preset TLS server names (SNIs) for MASQUE: the upstream default first,
+  /// then the domains Reza collected. Auto-SNI tries them in this order.
+  static const sniPresets = <String>[
+    defaultSni,
+    'chatgpt.com',
+    'www.chatgpt.com',
+    'chat.openai.com',
+    'ws.chatgpt.com',
+    'android.chat.openai.com',
+    'tcr9i.chat.openai.com',
+    'chess.com',
+    'cloudflareinsights.com',
+    'grok.com',
+    'elsevier.com',
+    'qaraati.ir',
+    'iranva.ir',
+    'app.hubspot.com',
+    'masterwow.ir',
+    'ilovepdf.com',
+    'tgju.org',
+    'hcaptcha.com',
+    'github.com',
+    'sciencedirect.com',
+    'researchgate.net',
+    'hyundai.com',
+    'verizon.com',
+    'scopus.com',
+    'sourceforge.net',
+    'speedtest.net',
+    'npmjs.com',
+    'tandfonline.com',
+    'speedtest.org',
+    'yahoo.com',
+  ];
+
+  /// SNIs to try when connecting, in order: the last one that worked, then the
+  /// selected SNI, then the presets. Duplicates and blanks are dropped.
+  static List<String> sniCandidates({String? first, String? current}) {
+    final out = <String>[];
+    for (final s in [first, current, ...sniPresets]) {
+      final v = (s ?? '').trim();
+      if (v.isNotEmpty && !out.contains(v)) out.add(v);
+    }
+    return out;
+  }
 
   const MasqueSettings({
     this.transport = 'h2',
@@ -810,6 +864,8 @@ class MasqueSettings {
     this.udpNoises = Profile.defaultUdpNoises,
     this.udpNoiseReset = Profile.defaultUdpNoiseReset,
     this.account,
+    this.autoSni = true,
+    this.lastWorkingSni = '',
   });
 
   static MasqueSettings parse(Object? v) {
@@ -837,6 +893,8 @@ class MasqueSettings {
       account: j['account'] is Map
           ? MasqueAccount.fromJson(_map(j['account']))
           : null,
+      autoSni: _bool(j['autoSni'], d.autoSni),
+      lastWorkingSni: _str(j['lastWorkingSni'], d.lastWorkingSni),
     );
   }
 
@@ -850,6 +908,8 @@ class MasqueSettings {
     'udpNoises': udpNoises.map((n) => n.toJson()).toList(),
     'udpNoiseReset': udpNoiseReset.toJson(),
     'account': account?.toJson(),
+    'autoSni': autoSni,
+    'lastWorkingSni': lastWorkingSni,
   };
 }
 

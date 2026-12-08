@@ -29,6 +29,10 @@ class XrayContext {
   /// and the socks outbound to it is the "proxy".
   final bool exitType;
 
+  /// An auto-SNI attempt's candidate TLS server name for the MASQUE outbound;
+  /// null means the saved SNI.
+  final String? masqueSni;
+
   const XrayContext({
     required this.profile,
     required this.device,
@@ -40,6 +44,7 @@ class XrayContext {
     this.mode = ConnectionMode.worker,
     this.exit = ExitNode.worker,
     this.exitType = false,
+    this.masqueSni,
   });
 
   GeneralSettings get general => profile.general;
@@ -47,6 +52,9 @@ class XrayContext {
   WarpSettings get warp => profile.warp;
   MasqueSettings get masque => profile.masque;
   ServerlessSettings get serverless => profile.serverless;
+
+  /// The TLS server name the MASQUE outbound uses.
+  String get effectiveMasqueSni => masqueSni ?? masque.sni;
 
   bool get isSlDns =>
       mode == ConnectionMode.serverless &&

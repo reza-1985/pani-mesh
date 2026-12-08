@@ -444,4 +444,108 @@ void main() {
       File('$out/p256.pub').writeAsStringSync(Der.pem('PUBLIC KEY', keys.spki));
     }
   });
+
+  test('SNI presets: the default first, then Reza\'s list, no duplicates', () {
+    final presets = MasqueSettings.sniPresets;
+    expect(presets.first, MasqueSettings.defaultSni);
+    expect(presets.length, 30);
+    expect(presets.toSet().length, presets.length);
+    expect(
+      presets,
+      containsAll([
+        'chatgpt.com',
+        'www.chatgpt.com',
+        'chat.openai.com',
+        'ws.chatgpt.com',
+        'android.chat.openai.com',
+        'tcr9i.chat.openai.com',
+        'chess.com',
+        'cloudflareinsights.com',
+        'grok.com',
+        'elsevier.com',
+        'qaraati.ir',
+        'iranva.ir',
+        'app.hubspot.com',
+        'masterwow.ir',
+        'ilovepdf.com',
+        'tgju.org',
+        'hcaptcha.com',
+        'github.com',
+        'sciencedirect.com',
+        'researchgate.net',
+        'hyundai.com',
+        'verizon.com',
+        'scopus.com',
+        'sourceforge.net',
+        'speedtest.net',
+        'npmjs.com',
+        'tandfonline.com',
+        'speedtest.org',
+        'yahoo.com',
+      ]),
+    );
+  });
+
+  test('auto-SNI candidates: last working first, then selected, then presets', () {
+    final all = MasqueSettings.sniCandidates(
+      first: 'chatgpt.com',
+      current: 'custom.example.com',
+    );
+    expect(all.first, 'chatgpt.com');
+    expect(all[1], 'custom.example.com');
+    expect(
+      all.sublist(2),
+      MasqueSettings.sniPresets.where((s) => s != 'chatgpt.com'),
+    );
+    expect(all.toSet().length, all.length);
+    // No last-working SNI and no selection: just the presets.
+    expect(MasqueSettings.sniCandidates(), MasqueSettings.sniPresets);
+    // The selected SNI is never tried twice.
+    final selected = MasqueSettings.sniCandidates(current: 'chatgpt.com');
+    expect(selected.first, 'chatgpt.com');
+    expect(selected.where((s) => s == 'chatgpt.com').length, 1);
+  });
+
+  test('auto-SNI settings round-trip through JSON', () {
+    const d = MasqueSettings();
+    expect(d.autoSni, isTrue);
+    expect(d.lastWorkingSni, isEmpty);
+    final parsed = Profile.fromJson({
+      'masque': {'autoSni': false, 'lastWorkingSni': 'grok.com'},
+    }).masque;
+    expect(parsed.autoSni, isFalse);
+    expect(parsed.lastWorkingSni, 'grok.com');
+    final stored = Profile.fromJson({
+      'masque': {'autoSni': false, 'lastWorkingSni': 'grok.com'},
+    });
+    expect(stored.toJson()['masque']['autoSni'], isFalse);
+    expect(stored.toJson()['masque']['lastWorkingSni'], 'grok.com');
+  });
+
+  test('build with an SNI override uses the override, not the saved SNI', () async {
+    final builder = XrayConfigBuilder(
+      Profile.fromJson(masque()),
+      const DeviceSettings(),
+      resolver: (host, {required bool ipv6}) async => const [],
+    );
+    final overridden = await builder.build(
+      ConnectionMode.masque,
+      masqueSni: 'chatgpt.com',
+    );
+    final out = proxies(overridden.config);
+    expect(out, isNotEmpty);
+    for (final o in out) {
+      expect(
+        ((o['streamSettings'] as Map)['tlsSettings'] as Map)['serverName'],
+        'chatgpt.com',
+      );
+    }
+    final plain = await builder.build(ConnectionMode.masque);
+    for (final o in proxies(plain.config)) {
+      expect(
+        ((o['streamSettings'] as Map)['tlsSettings'] as Map)['serverName'],
+        MasqueSettings.defaultSni,
+      );
+    }
+  });
 }
