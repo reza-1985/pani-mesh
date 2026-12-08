@@ -382,13 +382,7 @@ class SettingsPage extends StatelessWidget {
           const SectionHeader('MASQUE'),
           SettingsCard(
             children: [
-              const TextPref(
-                'masque.sni',
-                'SNI',
-                icon: Symbols.host_rounded,
-                hint: MasqueSettings.defaultSni,
-                validator: validateHost,
-              ),
+              const _MasqueSniPref(),
               const ChoicePref('masque.transport', 'Transport', {
                 'h2': 'H2 · TCP',
                 'h3': 'H3 · QUIC',
@@ -1597,6 +1591,77 @@ String prettyJson(Object value) =>
 
 /// Exports the profile (everything but the WARP account) as a JSON file: shared with an
 /// app or saved to Downloads. Device settings and the worker are never included.
+/// MASQUE SNI: pick one of the presets, or type a custom one. A custom SNI
+/// is stored as-is; the next auto-SNI run still tries the presets after it.
+class _MasqueSniPref extends StatelessWidget {
+  const _MasqueSniPref();
+
+  static const _customKey = '__custom__';
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final value = state.readString('masque.sni');
+    return ListTile(
+      leading: const Icon(Symbols.host_rounded),
+      title: const Text('SNI'),
+      subtitle: Text(
+        value.isEmpty ? 'Not set' : value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: () async {
+        final presets = MasqueSettings.sniPresets;
+        final selected = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('SNI'),
+            children: [
+              RadioGroup<String>(
+                groupValue: presets.contains(value) ? value : null,
+                onChanged: (v) => Navigator.of(context).pop(v),
+                child: Column(
+                  children: [
+                    for (final s in presets)
+                      RadioListTile<String>(
+                        value: s,
+                        title: Text(s),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                        ),
+                      ),
+                    ListTile(
+                      title: const Text('Custom…'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                      ),
+                      onTap: () => Navigator.of(context).pop(_customKey),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+        if (selected == null || selected == value) return;
+        if (selected == _customKey) {
+          if (!context.mounted) return;
+          final custom = await showTextInputDialog(
+            context,
+            title: 'SNI',
+            initial: presets.contains(value) ? '' : value,
+            hint: MasqueSettings.defaultSni,
+            validator: validateHost,
+          );
+          if (custom != null) state.write('masque.sni', custom);
+          return;
+        }
+        state.write('masque.sni', selected);
+      },
+    );
+  }
+}
+
 class _ExportSettingsTile extends StatelessWidget {
   /// Save to Downloads instead of opening the share sheet.
   final bool download;

@@ -332,7 +332,10 @@ class AppState extends ChangeNotifier {
   );
 
   /// Builds the config used for both display and connection startup.
-  Future<XrayBuild> buildConfig() => builder.build(mode, variant: variant);
+  /// [masqueSni] overrides the MASQUE outbound's TLS server name for one
+  /// build (auto-SNI attempts).
+  Future<XrayBuild> buildConfig({String? masqueSni}) =>
+      builder.build(mode, variant: variant, masqueSni: masqueSni);
 
   // endregion
 
@@ -646,7 +649,11 @@ class AppState extends ChangeNotifier {
               : 'Update the worker first: Settings → Cloudflare accounts.',
         );
       }
-      await _start();
+      if (mode == ConnectionMode.masque && masque.autoSni) {
+        await _connectMasqueWithAutoSni();
+      } else {
+        await _start();
+      }
     } catch (e) {
       status = VpnStatus.disconnected;
       error = e is StateError ? e.message : '$e';
@@ -654,7 +661,95 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> disconnect() => VpnChannel.stop();
+  /// Set by [disconnect] so an auto-SNI run in progress stops instead of
+  /// moving on to the next candidate.
+  bool _autoSniCancelled = false;
+
+  /// MASQUE with auto-SNI: tries the SNIs in order until one connects. The
+  /// winner is remembered so the next connect tries it first; the user's
+  /// selected SNI is left untouched. A bad SNI never reports connected (the
+  /// native side verifies the tunnel first), so a timed-out attempt means
+  /// "try the next one".
+  Future<void> _connectMasqueWithAutoSni() async {
+    _autoSniCancelled = false;
+    final candidates = MasqueSettings.sniCandidates(
+      first: profile.masque.lastWorkingSni,
+      current: profile.masque.sni,
+    );
+    const maxAttempts = 6;
+    const perAttempt = Duration(seconds: 12);
+    final attempts = candidates.length > maxAttempts
+        ? maxAttempts
+        : candidates.length;
+    String? lastError;
+    for (var i = 0; i < attempts; i++) {
+      if (_autoSniCancelled) return;
+      final sni = candidates[i];
+      exitDetail = 'Trying SNI $sni… (${i + 1}/$attempts)';
+      notifyListeners();
+      try {
+        await _start(masqueSni: sni);
+      } catch (e) {
+        lastError = e is StateError ? e.message : '$e';
+        continue;
+      }
+      if (await _waitForConnect(perAttempt)) {
+        // Connected: remember the winner (quietly, like the SSH host key).
+        if (sni != profile.masque.lastWorkingSni) _storeLastWorkingSni(sni);
+        return;
+      }
+      if (_autoSniCancelled) return;
+      lastError = error ?? 'Connection failed';
+      // Still connecting (the core retries a bad SNI internally): stop before
+      // the next try.
+      if (status != VpnStatus.disconnected) {
+        await VpnChannel.stop();
+        await _waitForStatus(VpnStatus.disconnected, const Duration(seconds: 5));
+      }
+      if (_autoSniCancelled) return;
+      // The stop above reports "disconnected"; the next attempt starts from
+      // "connecting" again.
+      status = VpnStatus.connecting;
+    }
+    status = VpnStatus.disconnected;
+    error = lastError ?? 'Could not connect with any SNI';
+    exitDetail = null;
+    notifyListeners();
+  }
+
+  /// Waits until the connection reports connected (true) or disconnected
+  /// (false), or [timeout] passes (false: still connecting).
+  Future<bool> _waitForConnect(Duration timeout) async {
+    final stopAt = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(stopAt)) {
+      if (_autoSniCancelled) return false;
+      if (status == VpnStatus.connected) return true;
+      if (status == VpnStatus.disconnected) return false;
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
+    return status == VpnStatus.connected;
+  }
+
+  /// Waits until [status] becomes [wanted], or [timeout] passes.
+  Future<void> _waitForStatus(VpnStatus wanted, Duration timeout) async {
+    final stopAt = DateTime.now().add(timeout);
+    while (status != wanted && DateTime.now().isBefore(stopAt)) {
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
+  /// Remembers a working SNI. Not a setting the user changed, so it doesn't
+  /// flag "reconnect needed" like [write] does.
+  void _storeLastWorkingSni(String sni) {
+    _stored = _stored.updated('masque.lastWorkingSni', sni);
+    _profile = null;
+    _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
+  }
+
+  Future<void> disconnect() {
+    _autoSniCancelled = true;
+    return VpnChannel.stop();
+  }
 
   Future<void> reconnect() async {
     if (status == VpnStatus.disconnected) return connect();
@@ -674,8 +769,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _start() async {
-    final build = await buildConfig();
+  Future<void> _start({String? masqueSni}) async {
+    final build = await buildConfig(masqueSni: masqueSni);
     // The Psiphon / Tor types connect directly. As an exit, Psiphon / Tor run only when the
     // config has their upstream inbound.
     final exitType = switch (mode) {

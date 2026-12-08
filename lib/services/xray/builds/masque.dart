@@ -46,7 +46,7 @@ outbound.Masque masqueOutboundFor(
         address: [account.ipv4, account.ipv6],
       ),
       security: Tls(
-        serverName: masque.sni,
+        serverName: ctx.effectiveMasqueSni,
         alpn: [h3 ? 'h3' : 'h2'],
         fingerprint: h3 ? null : masque.tlsFingerprint,
         cipherSuites: !h3 && masque.tlsFingerprint == 'unsafe'
