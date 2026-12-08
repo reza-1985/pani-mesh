@@ -864,7 +864,8 @@ class MasqueSettings {
 
   const MasqueSettings({
     this.transport = 'h2',
-    this.sni = defaultSni,
+    // Fresh installs start on Auto: the app picks the SNI that connects.
+    this.sni = sniAuto,
     this.tlsFingerprint = 'chrome',
     // Set from the account's enrollment (see AppState.renewMasqueAccount).
     this.endpoints = const [],

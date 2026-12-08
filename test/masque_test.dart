@@ -510,6 +510,10 @@ void main() {
     expect(MasqueSettings.sniAuto, 'auto');
     expect(MasqueSettings.isAuto('auto'), isTrue);
     expect(MasqueSettings.isAuto('chatgpt.com'), isFalse);
+    // Fresh installs start on Auto, not on the Cloudflare default.
+    expect(const MasqueSettings().sni, 'auto');
+    expect(MasqueSettings.isAuto(const MasqueSettings().sni), isTrue);
+    expect(MasqueSettings.parse(<String, dynamic>{}).sni, 'auto');
     expect(MasqueSettings.sniPresets, isNot(contains('auto')));
     // "Auto" means: last working first, then the presets — the sentinel
     // itself is never a candidate.
