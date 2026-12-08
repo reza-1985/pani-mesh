@@ -1,6 +1,6 @@
 import 'package:bpb/services/chain_proxy.dart';
 import 'package:bpb/services/proxy_uri.dart';
-import 'package:bpb/services/xray_config.dart';
+import 'package:bpb/services/xray/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const wgConf = '''

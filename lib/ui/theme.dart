@@ -76,6 +76,13 @@ ThemeData buildTheme(Brightness brightness, ThemeColor color) {
   return theme;
 }
 
+/// Scales the localized theme's Baloo [TextTheme] styles by 1.1× without touching
+/// explicit `monospace` styles or overriding system accessibility text scaling.
+ThemeData scaleThemeText(ThemeData theme) => theme.copyWith(
+  textTheme: theme.textTheme.apply(fontSizeFactor: 1.1),
+  primaryTextTheme: theme.primaryTextTheme.apply(fontSizeFactor: 1.1),
+);
+
 ThemeData _buildTheme(ColorScheme scheme) {
   final inputDecoration = InputDecorationTheme(
     border: OutlineInputBorder(
@@ -87,7 +94,7 @@ ThemeData _buildTheme(ColorScheme scheme) {
     colorScheme: scheme,
     scaffoldBackgroundColor: isDark ? const Color(0xFF121528) : null,
     useMaterial3: true,
-    fontFamily: 'OpenSans',
+    fontFamily: 'Baloo',
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: 20),
     ),

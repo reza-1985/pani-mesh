@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:bpb/models/settings.dart';
 import 'package:bpb/services/der.dart';
 import 'package:bpb/services/masque.dart';
-import 'package:bpb/services/xray_config.dart';
+import 'package:bpb/services/xray/models.dart';
+import 'package:bpb/services/xray/xray_config_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const account = {
@@ -132,7 +133,6 @@ void main() {
     expect(stream['network'], 'masque');
     expect(stream['tlsSettings'], {
       'serverName': MasqueSettings.defaultSni,
-      'allowInsecure': true,
       'alpn': ['h2'],
       'fingerprint': 'firefox',
     });
@@ -173,7 +173,6 @@ void main() {
             as Map; // IPv6 off: the IPv4 endpoint
     expect(stream['tlsSettings'], {
       'serverName': MasqueSettings.defaultSni,
-      'allowInsecure': true,
       'alpn': ['h3'],
     });
     dump('masque_normal_h3', b.config);

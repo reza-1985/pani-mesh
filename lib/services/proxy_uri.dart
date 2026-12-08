@@ -27,6 +27,11 @@ class ProxyUri {
     return v == null || v.isEmpty ? null : v;
   }
 
+  bool get supportsMultiplex =>
+      const {'vless', 'vmess'}.contains(protocol) &&
+      this['security']?.toLowerCase() != 'reality' &&
+      const {'tcp', 'raw', 'ws', 'httpupgrade'}.contains((this['type'] ?? 'raw').toLowerCase());
+
   static const supportedSchemes = {
     'vless',
     'vmess',

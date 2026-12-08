@@ -11,9 +11,11 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_highlight: ^0.7.0
+  flutter_markdown_plus: ^1.0.12
   flutter_secure_storage: ^11.2.0
   http: ^1.2.2
   http_parser: ^4.1.0
+  markdown: ^7.3.1
   material_symbols_icons: 4.2960.0
   mobile_scanner: ^7.4.2
   pointycastle: ^4.0.0
@@ -40,16 +42,8 @@ flutter:
   # Tor bridges for the setup wizard's "Retry with Tor": bridges.json, written at build time by
     # scripts/fetch_tor_bridges.sh (required before building).
     - assets/tor/
-    # Cloudflare scanner CIDRs.
-    - assets/scanner/
     - assets/dns/
   fonts:
-    - family: OpenSans
+    - family: Baloo
       fonts:
-        - asset: assets/fonts/OpenSans-Regular.ttf
-        - asset: assets/fonts/OpenSans-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/OpenSans-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/OpenSans-Bold.ttf
-          weight: 700
+        - asset: assets/fonts/Baloo2-VariableFont_wght.ttf

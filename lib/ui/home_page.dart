@@ -3,6 +3,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
 import 'about_pani_dialog.dart';
+import '../services/cloudflare_api.dart';
 import '../state/app_state.dart';
 import 'chip_menu.dart';
 import 'config_view_page.dart';
@@ -69,6 +70,7 @@ class HomePage extends StatelessWidget {
           child: Column(
             children: [
               if (state.needsReconnect) const _ReconnectBanner(),
+              const _WorkerUpdateBanner(),
               const SizedBox(height: 16),
               const StatusCard(),
               const SizedBox(height: 16),
@@ -124,7 +126,70 @@ class _ReconnectBanner extends StatelessWidget {
   }
 }
 
-const _tabular = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
+class _WorkerUpdateBanner extends StatelessWidget {
+  const _WorkerUpdateBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final s = state.selected;
+    if (s == null) return const SizedBox.shrink();
+
+    final key = AppState.deploymentKey(s.account, s.deployment);
+    final deploying = state.isDeploying(s.account, s.deployment);
+    final error = state.deployErrors[key];
+    final needsUpdate = s.deployment.version < CloudflareApi.minWorkerVersion;
+    if (error == null && !needsUpdate) return const SizedBox.shrink();
+
+    final scheme = Theme.of(context).colorScheme;
+    final title = deploying
+        ? 'Updating worker…'
+        : error != null
+        ? (needsUpdate ? 'Worker update failed' : 'Deploy failed')
+        : 'Worker update required';
+    final subtitle = deploying
+        ? 'Deploying the latest worker script.'
+        : error ?? 'Update the worker to connect with VLESS.';
+
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      shape: roundedShape(
+        kCardRadius,
+        side: BorderSide(
+          color: (error != null ? scheme.error : scheme.outlineVariant)
+              .withValues(alpha: 0.75),
+          width: 0.75,
+        ),
+      ),
+      color: scheme.surfaceContainer,
+      elevation: 0,
+      child: ListTile(
+        leading: Icon(
+          error != null ? Symbols.error_outline_rounded : Symbols.system_update_alt_rounded,
+          color: error != null ? scheme.error : scheme.primary,
+        ),
+        title: Text(title),
+        subtitle: Text(
+          subtitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: deploying
+            ? const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : FilledButton.tonal(
+                onPressed: () => state.redeploy(s.account, s.deployment.type),
+                child: Text(error != null ? 'Retry' : 'Update'),
+              ),
+      ),
+    );
+  }
+}
+
+// const _tabular = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
 
 /// Download and Upload cards (rate on top, session total below).
 /// Always laid out so the connect button doesn't jump when the VPN connects.
@@ -193,7 +258,7 @@ class _TrafficCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 6,
+          spacing: 4,
           children: [
             Row(
               spacing: 6,
@@ -201,18 +266,17 @@ class _TrafficCard extends StatelessWidget {
                 Icon(icon, size: 18, weight: 600, color: muted),
                 Text(
                   '${formatBytes(rate)}/s',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w600)
-                      .merge(_tabular),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ],
             ),
             Text(
               'Total ${formatBytes(total)}',
               // textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: muted)
-                  .merge(_tabular),
+              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
             ),
           ],
         ),
@@ -260,7 +324,9 @@ class _InfoCard extends StatelessWidget {
               children: [
                 Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
                 const SizedBox(width: 8),
-                Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium),
+                ),
                 IconButton(
                   tooltip: 'Refresh',
                   padding: EdgeInsets.zero,
@@ -334,7 +400,6 @@ class _UsageCard extends StatelessWidget {
     final state = AppScope.of(context);
     final theme = Theme.of(context);
     final usage = state.usage;
-    final style = theme.textTheme.bodyMedium?.merge(_tabular);
     return _InfoCard(
       icon: Symbols.data_usage_rounded,
       title: 'Requests · last 24h',
@@ -346,10 +411,10 @@ class _UsageCard extends StatelessWidget {
             'This worker',
             Text(
               formatCount(usage.worker),
-              style: style?.copyWith(fontWeight: FontWeight.bold),
+              style: theme.textTheme.titleMedium,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           _AccountUsage(total: usage.total, limit: _limit),
         ] else if (state.usageError == null)
           Text(
@@ -381,7 +446,7 @@ class _AccountUsage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ratio = total / limit;
-    final style = theme.textTheme.bodyMedium?.merge(_tabular);
+    final style = theme.textTheme.bodyMedium;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -393,7 +458,7 @@ class _AccountUsage extends StatelessWidget {
                 TextSpan(text: '${(ratio * 100).toStringAsFixed(1)}% · '),
                 TextSpan(
                   text: formatCount(total),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  style: theme.textTheme.titleMedium,
                 ),
               ],
             ),

@@ -4,7 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../models/settings.dart';
 import '../services/chain_proxy.dart';
 import '../services/my_ip.dart';
-import '../services/xray_config.dart';
+import '../services/xray/models.dart';
 import '../state/app_state.dart';
 import 'chip_menu.dart';
 import 'theme.dart';
@@ -95,7 +95,7 @@ class ConnectionCard extends StatelessWidget {
               alignment: Alignment.topCenter,
               child: state.hasModeOption
                   ? const _Row(
-                      icon: Symbols.tune_rounded,
+                      icon: Symbols.instant_mix_rounded,
                       label: 'Mode',
                       selector: _ModeSelector(),
                     )
@@ -114,7 +114,7 @@ class ConnectionCard extends StatelessWidget {
                         selected: exit,
                         label: (n) => switch (n) {
                           ExitNode.worker => 'Default',
-                          ExitNode.chain => 'Chain proxy',
+                          ExitNode.chain => 'Chain',
                           ExitNode.psiphon => 'Psiphon',
                           ExitNode.tor => 'Tor',
                         },

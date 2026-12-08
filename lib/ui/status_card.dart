@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../services/my_ip.dart';
 import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
 import 'format.dart';
@@ -75,6 +74,12 @@ _animController.dispose();
         ? formatDuration(DateTime.now().difference(_since!))
         : '--:--:--';
 
+    // When disconnected, show the local ISP IP/ISP instead of the exit IPs.
+    final ips = state.myIps;
+    final showLocal = !connected && ips?.hasLocal == true;
+    final myIp = showLocal ? ips?.local : ips?.other;
+    final isp = showLocal ? ips?.local?.isp : ips?.other?.isp;
+
     final cardColor = isDark ? _cardBg : theme.colorScheme.surfaceContainerLow;
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
@@ -111,9 +116,11 @@ animation: _animController,
             pinging: state.pinging,
             pingMs: state.pingMs,
             onPing: state.testPing,
-            myIp: state.myIps?.other,
-            workerIp: state.myIps?.cloudflare,
+            myIp: myIp,
+            workerIp: ips?.cloudflare,
+            isp: isp,
             lanIp: state.lanIp,
+            lanSharing: state.device.lanSharing,
           ),
         ],
       ),
@@ -155,7 +162,11 @@ final Animation<double> animation;
         ? Colors.white.withValues(alpha: 0.92)
         : theme.colorScheme.onSurface;
 
-    return AnimatedBuilder(animation: animation, builder: (context, _) { return SizedBox(
+    final exitDetail = AppScope.of(context).exitDetail;
+    return Semantics(
+      button: true,
+      label: status == VpnStatus.disconnected ? 'Connect' : 'Disconnect',
+      child: AnimatedBuilder(animation: animation, builder: (context, _) { return SizedBox(
       width: 286,
       height: 286,
       child: Stack(
@@ -252,6 +263,18 @@ if (status == VpnStatus.connecting) ...[
 const SizedBox(height: 2),
 Text('TAP TO CANCEL', textAlign: TextAlign.center, style: TextStyle(color: labelColor.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 1.0)),
 ],
+                    if (status == VpnStatus.connecting && exitDetail != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        exitDetail,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: labelColor.withValues(alpha: 0.7),
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                     ],
                   ), ),
                     ],
@@ -264,7 +287,8 @@ Text('TAP TO CANCEL', textAlign: TextAlign.center, style: TextStyle(color: label
         ],
       ),
     );
-});
+}),
+    );
   }
 }
 
@@ -407,7 +431,9 @@ class _Metrics extends StatelessWidget {
     required this.onPing,
     required this.myIp,
     required this.workerIp,
+    required this.isp,
     required this.lanIp,
+    required this.lanSharing,
   });
 
   final String durationText;
@@ -415,9 +441,11 @@ class _Metrics extends StatelessWidget {
   final bool pinging;
   final int? pingMs;
   final Future<void> Function() onPing;
-  final IpInfo? myIp;
-  final IpInfo? workerIp;
+  final ({String ip, String? isp})? myIp;
+  final ({String ip, String? isp})? workerIp;
+  final String? isp;
   final String? lanIp;
+  final bool lanSharing;
 
   @override
   Widget build(BuildContext context) {
@@ -428,6 +456,11 @@ class _Metrics extends StatelessWidget {
             : '${pingMs}ms';
 
     final twoIps = workerIp != null && workerIp?.ip != myIp?.ip;
+    // With LAN sharing on, other devices use this phone's LAN IP with port
+    // 10808 for the SOCKS/HTTP proxy.
+    final proxy = lanIp != null && lanSharing ? '$lanIp:10808' : 'Disabled';
+    final proxyText = lanIp == null ? '--' : proxy;
+    final proxyCopy = lanIp != null && lanSharing ? proxy : lanIp;
 
     return Column(
       children: [
@@ -467,31 +500,44 @@ class _Metrics extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: _Metric(
-                label: 'LAN IP',
-                value: lanIp ?? '--',
-                copyValue: lanIp,
+                label: 'ISP',
+                value: isp ?? '--',
+                copyValue: isp,
                 tabular: true,
               ),
             ),
           ],
         ),
-        if (twoIps) ...[
-          const SizedBox(height: 10),
-          _Metric(
-            label: 'Worker IP',
-            value: _formatIp(workerIp),
-            copyValue: workerIp?.ip,
-            tabular: true,
-          ),
-        ],
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _Metric(
+                label: 'Share proxy',
+                value: proxyText,
+                copyValue: proxyCopy,
+                tabular: true,
+              ),
+            ),
+            if (twoIps) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: _Metric(
+                  label: 'Worker IP',
+                  value: _formatIp(workerIp),
+                  copyValue: workerIp?.ip,
+                  tabular: true,
+                ),
+              ),
+            ],
+          ],
+        ),
       ],
     );
   }
 
-  static String _formatIp(IpInfo? info) {
-    if (info == null) return '--';
-    final loc = info.country ?? '';
-    return loc.isEmpty ? info.ip : '${info.ip} ($loc)';
+  static String _formatIp(({String ip, String? isp})? info) {
+    return info?.ip ?? '--';
   }
 }
 

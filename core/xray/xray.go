@@ -29,6 +29,7 @@ import (
 	applog "github.com/xtls/xray-core/app/log"
 	commlog "github.com/xtls/xray-core/common/log"
 	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/infra/conf/serial"
@@ -42,6 +43,13 @@ type ScannerBridge struct {
 	mu     sync.Mutex
 	scan   *scanner.Scanner
 	events <-chan scanner.Event
+}
+
+// My IP
+type MyIp struct {
+	IP          string `json:"ip"`
+	CountryCode string `json:"country_code"`
+	ISP         string `json:"organization_name,omitempty"`
 }
 
 func NewScannerBridge() *ScannerBridge { return &ScannerBridge{} }
@@ -200,11 +208,45 @@ func SetBrowserDialer(address string) {
 
 // Controller runs one Xray instance at a time.
 type Controller struct {
-	mu        sync.Mutex
-	instance  *core.Instance
-	stats     stats.Manager
-	sshConfig string
-	sshServer *sshproxy.Server
+	mu               sync.Mutex
+	instance         *core.Instance
+	stats            stats.Manager
+	sshConfig        string
+	sshServer        *sshproxy.Server
+	probeOutboundTag string
+}
+
+const probeOutboundTagConfigKey = "bpbProbeOutboundTag"
+
+func stripProbeOutboundTag(config string) (string, string, error) {
+	var rawConfig map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(config), &rawConfig); err != nil {
+		return "", "", err
+	}
+	if rawConfig == nil {
+		return "", "", errors.New("config must be a JSON object")
+	}
+	rawTag, ok := rawConfig[probeOutboundTagConfigKey]
+	if !ok {
+		return config, "", nil
+	}
+	var tag string
+	if err := json.Unmarshal(rawTag, &tag); err != nil {
+		return "", "", fmt.Errorf("parse %s: %w", probeOutboundTagConfigKey, err)
+	}
+	delete(rawConfig, probeOutboundTagConfigKey)
+	cleanConfig, err := json.Marshal(rawConfig)
+	if err != nil {
+		return "", "", fmt.Errorf("encode Xray config: %w", err)
+	}
+	return string(cleanConfig), tag, nil
+}
+
+func forceProbeOutbound(ctx context.Context, tag string) context.Context {
+	if tag != "" && tag != "routing" {
+		return session.SetForcedOutboundTagToContext(ctx, tag)
+	}
+	return ctx
 }
 
 var coreReservation struct {
@@ -280,6 +322,10 @@ func (c *Controller) Start(config string, tunFd int32) error {
 	if c.instance != nil {
 		return nil
 	}
+	config, probeOutboundTag, err := stripProbeOutboundTag(config)
+	if err != nil {
+		return fmt.Errorf("config error: %w", err)
+	}
 	if err := reserveCore("VPN"); err != nil {
 		return err
 	}
@@ -314,6 +360,7 @@ func (c *Controller) Start(config string, tunFd int32) error {
 	}
 	c.instance = instance
 	c.sshServer = sshServer
+	c.probeOutboundTag = probeOutboundTag
 	c.stats, _ = instance.GetFeature(stats.ManagerType()).(stats.Manager)
 	started = true
 	return nil
@@ -331,12 +378,21 @@ func (c *Controller) Stop() error {
 		err = c.instance.Close()
 	}
 	c.instance, c.stats = nil, nil
+	c.probeOutboundTag = ""
 	if c.sshServer != nil {
 		c.sshServer.Stop()
 		c.sshServer = nil
 	}
 	releaseCore()
 	return err
+}
+
+// SSHHostKey is the running SSH exit's server key (SHA256:…), pinned or learned on its first
+// connection, for the app to remember; "" when there is no SSH exit or no key yet.
+func (c *Controller) SSHHostKey() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sshServer.HostKey()
 }
 
 // OutboundTraffic reads and resets the outbound traffic counters (the config's policy turns
@@ -368,6 +424,7 @@ func (c *Controller) OutboundTraffic() string {
 func (c *Controller) MeasureDelay(url string) (int64, error) {
 	c.mu.Lock()
 	instance := c.instance
+	outboundTag := c.probeOutboundTag
 	c.mu.Unlock()
 	if instance == nil {
 		return -1, errors.New("not running")
@@ -382,7 +439,7 @@ func (c *Controller) MeasureDelay(url string) (int64, error) {
 			if err != nil {
 				return nil, err
 			}
-			return core.Dial(ctx, instance, dest)
+			return core.Dial(forceProbeOutbound(ctx, outboundTag), instance, dest)
 		},
 	}
 	defer transport.CloseIdleConnections()
@@ -418,4 +475,77 @@ func (c *Controller) MeasureDelay(url string) (int64, error) {
 		return -1, lastErr
 	}
 	return best, nil
+}
+
+// Fetch IP from different endpoints for CF and non-CF addresses
+func (c *Controller) GetMyIp(url string) (*MyIp, error) {
+	c.mu.Lock()
+	instance := c.instance
+	outboundTag := c.probeOutboundTag
+	c.mu.Unlock()
+	if instance == nil {
+		return nil, errors.New("not running")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	transport := &http.Transport{
+		TLSHandshakeTimeout: 6 * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dest, err := xnet.ParseDestination(network + ":" + addr)
+			if err != nil {
+				return nil, err
+			}
+			return core.Dial(forceProbeOutbound(ctx, outboundTag), instance, dest)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var lastErr error
+	for attempt := range 2 {
+		resp, err := client.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastErr = err
+		} else {
+			if resp.StatusCode == http.StatusOK {
+				var myIp MyIp
+				err := json.NewDecoder(resp.Body).Decode(&myIp)
+				resp.Body.Close()
+				if err != nil {
+					return nil, err
+				}
+				// Return as a struct object for standard gomobile interop
+				return &myIp, nil
+			}
+
+			status := resp.Status
+			resp.Body.Close()
+			if resp.StatusCode < 500 {
+				return nil, fmt.Errorf("HTTP %s", status)
+			}
+			lastErr = fmt.Errorf("HTTP %s", status)
+		}
+		if attempt == 1 {
+			break
+		}
+
+		delay := 500 * time.Millisecond
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+
+	return nil, fmt.Errorf("request failed after 2 attempts: %w", lastErr)
 }

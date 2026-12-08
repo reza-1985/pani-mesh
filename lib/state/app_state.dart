@@ -24,7 +24,8 @@ import '../services/tor_bridges.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
 import '../services/warp.dart';
-import '../services/xray_config.dart';
+import '../services/xray/models.dart';
+import '../services/xray/xray_config_builder.dart';
 
 /// The app's state. Settings live in three stores (see models/settings.dart): the profile,
 /// [device] (this phone only) and secrets (the Cloudflare accounts with their tokens, UUIDs
@@ -33,6 +34,9 @@ class AppState extends ChangeNotifier {
   static const _kProfile = 'profile';
   static const _kDevice = 'device';
   static const _kSecretAccounts = 'cloudflareAccounts';
+
+  /// In the core's error when the SSH server presents a different key than the remembered one.
+  static const _sshKeyChanged = 'host key changed';
 
   late SharedPreferences _prefs;
   final _secrets = const FlutterSecureStorage();
@@ -298,6 +302,11 @@ class AppState extends ChangeNotifier {
       if (c.id != chain.id) c.toJson(),
   ]);
 
+  void setChainMultiplex(ChainProxy chain, bool enabled) => write('chains', [
+    for (final c in profile.chains)
+      (c.id == chain.id ? c.copyWith(multiplex: enabled) : c).toJson(),
+  ]);
+
   /// [region]: an exitRegions code, or empty for the fastest (any region).
   void setExitRegion(String region) => write('device.exit.region', region);
 
@@ -357,10 +366,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _redeployDue();
     unawaited(refreshUsage());
-    unawaited(refreshLanIp());
+    unawaited(refreshLocalIps());
     _lanTimer = Timer.periodic(
       const Duration(seconds: 5),
-      (_) => refreshLanIp(),
+      (_) => refreshLocalIps(),
     );
   }
 
@@ -529,11 +538,18 @@ class AppState extends ChangeNotifier {
     error = event.error;
     connectedAt = event.connectedAt;
     exitDetail = event.detail;
+    if (error != null && error!.contains(_sshKeyChanged) && profile.ssh.hostKey.isNotEmpty) {
+      // The server presented another key (rebuilt or replaced): forget the old one, so the next
+      // connection trusts the new key.
+      _storeSshHostKey(null);
+      error = "The SSH server's key changed. Connect again to trust the new key.";
+    }
     if (status == VpnStatus.connected) {
       _startTrafficTimer();
       if (!wasConnected && !sameSession) {
         needsReconnect = false;
         totalUp = totalDown = 0;
+        if (mode == ConnectionMode.ssh) unawaited(_rememberSshHostKey());
         unawaited(refreshMyIps());
         unawaited(refreshUsage());
         _redeployDue(); // The API may only be reachable through the tunnel.
@@ -543,11 +559,31 @@ class AppState extends ChangeNotifier {
       upSpeed = downSpeed = 0;
       if (status == VpnStatus.disconnected) {
         pingMs = null;
-        myIps = null;
         needsReconnect = false;
+        unawaited(refreshMyIps()); // Fetch local ISP IP when disconnected
       }
     }
     notifyListeners();
+  }
+
+  /// Stores the SSH server's key, or forgets it with null. Not a setting the user changed, so it
+  /// doesn't flag "reconnect needed" like [write] does.
+  void _storeSshHostKey(String? key) {
+    _stored = _stored.updated('ssh.hostKey', key);
+    _profile = null;
+    _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
+  }
+
+  /// After connecting through SSH: remembers the server's key if none is remembered yet, so later
+  /// connections only trust that server. The user never sees or edits it.
+  Future<void> _rememberSshHostKey() async {
+    if (profile.ssh.hostKey.isNotEmpty) return;
+    try {
+      final key = await VpnChannel.sshHostKey();
+      if (key.isNotEmpty && profile.ssh.hostKey.isEmpty) _storeSshHostKey(key);
+    } catch (_) {
+      // The core is stopping; the next connection remembers it.
+    }
   }
 
   void _startTrafficTimer() {
@@ -592,6 +628,22 @@ class AppState extends ChangeNotifier {
           !await VpnChannel.mitmCaExists()) {
         throw StateError(
           'Install the MITM certificate first: Settings → Serverless.',
+        );
+      }
+      final current = selected;
+      if (mode == ConnectionMode.worker &&
+          current != null &&
+          current.deployment.version < CloudflareApi.minWorkerVersion) {
+        if (isDeploying(current.account, current.deployment)) {
+          throw StateError(
+            'Worker is updating. Wait for the update to finish.',
+          );
+        }
+        final err = deployErrors[deploymentKey(current.account, current.deployment)];
+        throw StateError(
+          err != null
+              ? 'Worker update failed ($err). Update it first: Settings → Cloudflare accounts.'
+              : 'Update the worker first: Settings → Cloudflare accounts.',
         );
       }
       await _start();
@@ -647,8 +699,12 @@ class AppState extends ChangeNotifier {
               ].where((name) => hasInbound('$name-in')).firstOrNull;
     // The Psiphon / Tor types are already named after their exit.
     final exitInRemark = exit != null && exitType == null;
+    final config = {
+      ...build.config,
+      'bpbProbeOutboundTag': build.probeOutboundTag,
+    };
     await VpnChannel.start(
-      config: build.config,
+      config: config,
       // Shown after the app name in the notification header: "BPB · Fragment · Psiphon".
       remark: [
         mode.label,
@@ -805,26 +861,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Looks up the exit IPs through the tunnel (panel's "My IP").
+  /// Looks up the exit IPs (tunnel when connected, local ISP when disconnected).
   Future<void> refreshMyIps() async {
-    if (!isConnected || loadingIps) return;
+    if (loadingIps) return;
     loadingIps = true;
     notifyListeners();
     try {
-      myIps = await fetchMyIps(proxyPort: LocalProxy.port);
+      myIps = await fetchMyIps(connected: isConnected);
     } finally {
       loadingIps = false;
-      if (!isConnected) myIps = null;
       notifyListeners();
     }
   }
 
-  /// The LAN address can change (Wi-Fi switch, hotspot on/off), so it's re-checked often.
-  Future<void> refreshLanIp() async {
+  /// The LAN and local ISP address can change (Wi-Fi switch, hotspot on/off), so it's re-checked often.
+  Future<void> refreshLocalIps() async {
     final ip = await lanIPv4();
-    if (ip == lanIp) return;
-    lanIp = ip;
-    notifyListeners();
+    if (ip != lanIp) {
+      lanIp = ip;
+      notifyListeners();
+      if (!isConnected) unawaited(refreshMyIps()); // Refresh local IP on network change
+    }
   }
 
   // endregion
@@ -935,7 +992,11 @@ class AppState extends ChangeNotifier {
       } while (_deployAgain.contains(key));
     } catch (e) {
       _deployAgain.remove(key);
-      deployErrors[key] = e is CloudflareException ? e.message : '$e';
+      deployErrors[key] = e is CloudflareException
+          ? e.message
+          : isNetworkError(e)
+          ? "Can't reach Cloudflare."
+          : '$e';
     } finally {
       _deploying.remove(key);
       notifyListeners();

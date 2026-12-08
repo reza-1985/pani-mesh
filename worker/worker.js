@@ -13,7 +13,7 @@ export default {
 
             const upgrade = request.headers.get('Upgrade');
             if (upgrade && upgrade.toLowerCase() === 'websocket') {
-                return vOverWS(request, settings);
+                return handleWS(request, settings);
             }
 
             const { pathname } = new URL(request.url);
@@ -22,7 +22,8 @@ export default {
             }
 
             return fallback(request, settings);
-        } catch {
+        } catch (error) {
+            console.log('Worker request failed', error);
             return new Response('Internal error', { status: 500 });
         }
     },
@@ -55,7 +56,8 @@ async function fallback(request, settings) {
             url.hostname = target.hostname;
             url.port = target.port;
             return fetch(new Request(url, request));
-        } catch {
+        } catch (error) {
+            console.log('Fallback request failed', error);
             // Fall through to the default page.
         }
     }
@@ -71,11 +73,11 @@ function handleDoH(request) {
     return fetch(req);
 }
 
-async function vOverWS(request, settings) {
+async function handleWS(request, settings) {
     const webSocketPair = new WebSocketPair();
     const [client, webSocket] = Object.values(webSocketPair);
-    webSocket.accept();
     webSocket.binaryType = 'arraybuffer';
+    webSocket.accept();
 
     const earlyDataHeader = request.headers.get('sec-websocket-protocol') || '';
     const readableWebSocketStream = makeReadableWebSocketStream(webSocket, earlyDataHeader);
@@ -85,84 +87,92 @@ async function vOverWS(request, settings) {
     readableWebSocketStream
         .pipeTo(new WritableStream({
             async write(chunk) {
+                if (remoteSocket.retrying) {
+                    await remoteSocket.retrying;
+                    if (webSocket.readyState !== WS_READY_STATE_OPEN || !remoteSocket.value) {
+                        throw new Error('TCP retry failed');
+                    }
+                }
                 if (remoteSocket.value) {
                     const writer = remoteSocket.value.writable.getWriter();
-                    await writer.write(chunk);
-                    writer.releaseLock();
+                    try {
+                        await writer.write(chunk);
+                    } finally {
+                        writer.releaseLock();
+                    }
                     return;
                 }
 
-                const header = parseVHeader(chunk, settings.id);
+                const header = parseHeader(chunk, settings.id);
                 if (header.hasError) throw new Error(header.message);
 
                 const responseHeader = new Uint8Array([header.version[0], 0]);
                 const rawClientData = chunk.slice(header.rawDataIndex);
 
-                handleTCPOutBound(remoteSocket, header.addressRemote, header.portRemote, rawClientData, webSocket, responseHeader, settings);
+                await handleTCP(remoteSocket, header.addressRemote, header.portRemote, rawClientData, webSocket, responseHeader, settings);
             },
             close() {
                 safeCloseTcpSocket(remoteSocket.value);
             },
         }))
-        .catch(() => safeCloseTcpSocket(remoteSocket.value));
+        .catch((error) => {
+            console.log('WebSocket relay stream failed', error);
+            safeCloseTcpSocket(remoteSocket.value);
+            safeCloseWebSocket(webSocket, 1011, 'Relay failed');
+        });
 
     // Browsers drop a WebSocket whose subprotocol (Xray's early data) isn't echoed back.
     const headers = earlyDataHeader ? { 'Sec-WebSocket-Protocol': earlyDataHeader } : undefined;
     return new Response(null, { status: 101, webSocket: client, headers });
 }
 
-function parseVHeader(buffer, userId) {
-    if (buffer.byteLength < 24) return { hasError: true, message: 'invalid data' };
-
+function parseHeader(buffer, userId) {
     const bytes = new Uint8Array(buffer);
-    const version = bytes.slice(0, 1);
-    if (uuidFromBytes(bytes, 1) !== userId) return { hasError: true, message: 'invalid user' };
+    const len = bytes.length;
+    const bad = (message) => ({ hasError: true, message });
 
-    const optLength = bytes[17];
-    const command = bytes[18 + optLength];
+    if (len < 18) return bad('truncated header'); // version + uuid + addon length
+    if (uuidFromBytes(bytes, 1) !== userId) return bad('invalid user');
+
+    let i = 18 + bytes[17]; // skip addons
+    if (len < i + 4) return bad('truncated header'); // command + port + address type
     // TCP only: the client blocks UDP and resolves DNS over DoH through TCP.
-    if (command !== 1) {
-        return { hasError: true, message: `command ${command} is not supported` };
-    }
+    if (bytes[i] !== 1) return bad(`command ${bytes[i]} is not supported`);
 
-    const portIndex = 18 + optLength + 1;
-    const portRemote = new DataView(buffer.slice(portIndex, portIndex + 2)).getUint16(0);
+    const portRemote = (bytes[i + 1] << 8) | bytes[i + 2];
+    const addressType = bytes[i + 3];
+    i += 4;
 
-    const addressType = bytes[portIndex + 2];
-    let addressValueIndex = portIndex + 3;
-    let addressLength = 0;
-    let addressRemote = '';
-
+    let addressLength;
     switch (addressType) {
-        case 1:
-            addressLength = 4;
-            addressRemote = bytes.slice(addressValueIndex, addressValueIndex + 4).join('.');
-            break;
+        case 1: addressLength = 4; break;
         case 2:
-            addressLength = bytes[addressValueIndex];
-            addressValueIndex += 1;
-            addressRemote = new TextDecoder().decode(buffer.slice(addressValueIndex, addressValueIndex + addressLength));
+            if (len < i + 1) return bad('truncated header');
+            addressLength = bytes[i++];
             break;
-        case 3: {
-            addressLength = 16;
-            const view = new DataView(buffer.slice(addressValueIndex, addressValueIndex + 16));
-            const parts = [];
-            for (let i = 0; i < 8; i++) parts.push(view.getUint16(i * 2).toString(16));
-            addressRemote = parts.join(':');
-            break;
-        }
-        default:
-            return { hasError: true, message: `invalid address type ${addressType}` };
+        case 3: addressLength = 16; break;
+        default: return bad(`invalid address type ${addressType}`);
     }
+    if (!addressLength || len < i + addressLength) return bad('truncated address');
 
-    if (!addressRemote) return { hasError: true, message: 'empty address' };
+    let addressRemote;
+    if (addressType === 1) {
+        addressRemote = bytes.subarray(i, i + 4).join('.');
+    } else if (addressType === 2) {
+        addressRemote = new TextDecoder().decode(bytes.subarray(i, i + addressLength));
+    } else {
+        const view = new DataView(buffer, i, 16);
+        const parts = [];
+        for (let k = 0; k < 8; k++) parts.push(view.getUint16(k * 2).toString(16));
+        addressRemote = parts.join(':');
+    }
 
     return {
         hasError: false,
         addressRemote,
         portRemote,
-        rawDataIndex: addressValueIndex + addressLength,
-        version,
+        rawDataIndex: i + addressLength,
+        version: bytes.slice(0, 1),
     };
 }
 
@@ -231,7 +241,8 @@ function startDoHRelay(remoteSocket, webSocket, responseHeader, dohURL, firstChu
             headerSent = true;
         } catch (error) {
             // don't silently switch resolvers: close, and let the client retry
-            safeCloseWebSocket(webSocket);
+            console.log('DNS relay failed', error);
+            safeCloseWebSocket(webSocket, 1011, 'DNS relay failed');
         }
     }
 
@@ -258,7 +269,7 @@ function startDoHRelay(remoteSocket, webSocket, responseHeader, dohURL, firstChu
     if (firstChunk && firstChunk.byteLength) feed(firstChunk);
 }
 
-async function handleTCPOutBound(remoteSocket, addressRemote, portRemote, rawClientData, webSocket, responseHeader, settings) {
+async function handleTCP(remoteSocket, addressRemote, portRemote, rawClientData, webSocket, responseHeader, settings) {
     const dohURL = cloudflareDoH(addressRemote, portRemote);
     if (dohURL) {
         startDoHRelay(remoteSocket, webSocket, responseHeader, dohURL, rawClientData);
@@ -269,14 +280,22 @@ async function handleTCPOutBound(remoteSocket, addressRemote, portRemote, rawCli
         if (address.includes(':') && !address.startsWith('[')) address = `[${address}]`;
         const tcpSocket = connect({ hostname: address, port });
         remoteSocket.value = tcpSocket;
-        const writer = tcpSocket.writable.getWriter();
-        await writer.write(rawClientData);
-        writer.releaseLock();
-        return tcpSocket;
+        let writer;
+        try {
+            writer = tcpSocket.writable.getWriter();
+            await writer.write(rawClientData);
+            return tcpSocket;
+        } catch (error) {
+            if (remoteSocket.value === tcpSocket) remoteSocket.value = null;
+            safeCloseTcpSocket(tcpSocket);
+            throw error;
+        } finally {
+            writer?.releaseLock();
+        }
     }
 
     // Cloudflare-hosted targets refuse direct connections from Workers; retry via a proxy IP.
-    async function retry() {
+    async function retryConnection() {
         const randomItem = (arr) => arr[Math.floor(Math.random() * arr.length)];
         try {
             const endpoint = settings.pips.length
@@ -285,10 +304,23 @@ async function handleTCPOutBound(remoteSocket, addressRemote, portRemote, rawCli
             const { host, port } = parseHostPort(endpoint);
 
             const tcpSocket = await connectAndWrite(host, port);
-            tcpSocket.closed.catch(() => { }).finally(() => safeCloseWebSocket(webSocket));
+            void tcpSocket.closed.catch((error) => {
+                if (error?.name !== 'TypeError' || error.message !== 'This socket has been closed.') console.log('Retry TCP socket failed', error);
+            });
             remoteSocketToWS(tcpSocket, webSocket, responseHeader, null);
         } catch (error) {
-            webSocket.close(1011, `Retry failed: ${error && error.message || error}`);
+            console.log('TCP retry failed', error);
+            safeCloseWebSocket(webSocket, 1011, 'Relay failed');
+        }
+    }
+
+    async function retry() {
+        const pending = retryConnection();
+        remoteSocket.retrying = pending;
+        try {
+            await pending;
+        } finally {
+            remoteSocket.retrying = null;
         }
     }
 
@@ -296,13 +328,15 @@ async function handleTCPOutBound(remoteSocket, addressRemote, portRemote, rawCli
         const tcpSocket = await connectAndWrite(addressRemote, portRemote);
         remoteSocketToWS(tcpSocket, webSocket, responseHeader, retry);
     } catch (error) {
-        webSocket.close(1011, `Connection failed: ${error && error.message || error}`);
+        console.log('TCP connection failed', error);
+        safeCloseWebSocket(webSocket, 1011, 'Relay failed');
     }
 }
 
 async function remoteSocketToWS(remoteSocket, webSocket, responseHeader, retry) {
     let header = responseHeader;
     let hasIncomingData = false;
+    let relayError;
 
     try {
         await remoteSocket.readable.pipeTo(new WritableStream({
@@ -322,12 +356,27 @@ async function remoteSocketToWS(remoteSocket, webSocket, responseHeader, retry) 
                 safeCloseTcpSocket(remoteSocket);
             },
         }));
-    } catch {
-        safeCloseTcpSocket(remoteSocket);
-        safeCloseWebSocket(webSocket);
+    } catch (error) {
+        relayError = error;
     }
 
-    if (!hasIncomingData && retry) retry();
+    safeCloseTcpSocket(remoteSocket);
+
+    if (webSocket.readyState !== WS_READY_STATE_OPEN) return;
+
+    if (!hasIncomingData && retry) {
+        if (relayError) console.log('TCP relay ended before receiving data; retrying', relayError);
+        await retry();
+        return;
+    }
+
+    if (relayError) {
+        console.log('TCP relay failed', relayError);
+        safeCloseWebSocket(webSocket, 1011, 'Relay failed');
+        return;
+    }
+
+    safeCloseWebSocket(webSocket, 1000, 'TCP connection closed');
 }
 
 function makeReadableWebSocketStream(webSocket, earlyDataHeader) {
@@ -366,23 +415,33 @@ function base64ToArrayBuffer(base64Str) {
 }
 
 function safeCloseTcpSocket(socket) {
+    if (!socket) return;
+    const reportCloseError = (error) => {
+        // The runtime may already have closed the socket during relay cleanup.
+        if (error?.name === 'TypeError' && error.message === 'This socket has been closed.') return;
+        console.log('TCP socket close failed', error);
+    };
     try {
-        if (socket) socket.close();
+        void Promise.resolve(socket.close()).catch(reportCloseError);
+    } catch (error) {
+        reportCloseError(error);
+    }
+}
+
+function safeCloseWebSocket(socket, code = 1000, reason) {
+    try {
+        if (socket.readyState === WS_READY_STATE_OPEN || socket.readyState === WS_READY_STATE_CLOSING) {
+            if (reason === undefined) socket.close(code);
+            else socket.close(code, reason);
+        }
     } catch { }
 }
 
-function safeCloseWebSocket(socket) {
-    try {
-        if (socket.readyState === WS_READY_STATE_OPEN || socket.readyState === WS_READY_STATE_CLOSING) socket.close();
-    } catch { }
-}
-
-function parseHostPort(input) {
-    const match = String(input).trim().match(/^(?:\[(?<ipv6>.+?)\]|(?<host>[^:]+))(?::(?<port>\d+))?$/);
-    if (!match) throw new Error(`Invalid host:port: ${input}`);
-    const { ipv6, host, port } = match.groups;
+function parseHostPort(input, defaultPort = 443) {
+    const url = new URL(`tcp://${input}`);
+    if (!url.hostname) throw new Error(`Invalid host:port: ${input}`);
     return {
-        host: ipv6 ? `[${ipv6}]` : host,
-        port: port ? Number(port) : 443
+        host: url.hostname,
+        port: url.port ? Number(u.port) : defaultPort,
     };
 }

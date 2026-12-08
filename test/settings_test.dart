@@ -1,5 +1,6 @@
 import 'package:bpb/models/settings.dart';
-import 'package:bpb/services/xray_config.dart';
+import 'package:bpb/services/xray/models.dart';
+import 'package:bpb/services/xray/xray_config_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -162,6 +163,39 @@ void main() {
     });
     expect(p.chains.map((c) => c.id), ['a1', 'b2']);
     expect(p.toExportJson()['chains'], [vless.toJson(), wg.toJson()]);
+  });
+
+  test('chain multiplexing defaults on only for supported links and is saved', () {
+    final vless = ChainProxy.parse({
+      'id': 'old',
+      'name': 'old',
+      'link': 'vless://x@192.0.2.1:443',
+    })!;
+    expect(vless.multiplex, isTrue);
+
+    for (final link in [
+      'vless://x@192.0.2.1:443?security=reality',
+      'vless://x@192.0.2.1:443?type=grpc',
+      'vless://x@192.0.2.1:443?type=xhttp',
+    ]) {
+      final unsupported = ChainProxy.parse({
+        'id': 'unsupported',
+        'name': 'unsupported',
+        'link': link,
+        'multiplex': true,
+      })!;
+      expect(unsupported.multiplex, isFalse, reason: link);
+      expect(unsupported.supportsMultiplex, isFalse, reason: link);
+    }
+
+    final disabled = vless.copyWith(multiplex: false);
+    expect(disabled.toJson()['multiplex'], isFalse);
+    expect(
+      Profile.fromJson({
+        'chains': [disabled.toJson()],
+      }).chains.single.multiplex,
+      isFalse,
+    );
   });
 
   test('legacy connection types become Worker and WARP variants', () {

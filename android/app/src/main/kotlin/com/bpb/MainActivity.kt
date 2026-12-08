@@ -222,6 +222,27 @@ class MainActivity : FlutterActivity() {
                     CoreManager.controller.measureDelay(url)
                 }
             }
+            "getMyIp" -> {
+                val url = call.argument<String>("url")
+                runInBackground(result) {
+                    if (!CoreManager.controller.isRunning) throw IllegalStateException("Not connected")
+                    val myIp = CoreManager.controller.getMyIp(url)
+                    mapOf(
+                        "ip" to myIp.ip,
+                        "country_code" to myIp.countryCode,
+                        "organization_name" to myIp.isp
+                    )
+                }
+            }
+            "sshHostKey" -> runInBackground(result) {
+                // The SSH exit's server key, for the app to remember ("" when there is none).
+                CoreManager.controller.sshHostKey()
+            }
+            "scannerCidrs" -> runInBackground(result) {
+                // The VLESS scan pool: geoip:cloudflare from the geoip.dat Xray routes with.
+                CoreManager.initEnv(this)
+                Xray.geoIPCIDRs("cloudflare")
+            }
             "scannerStart" -> {
                 val config = call.argument<String>("config")
                 if (config.isNullOrEmpty()) {

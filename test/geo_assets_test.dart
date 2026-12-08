@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bpb/models/settings.dart';
-import 'package:bpb/services/xray_config.dart';
+import 'package:bpb/services/xray/models.dart';
+import 'package:bpb/services/xray/xray_config_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Tags (country_code) in a geosite.dat / geoip.dat: a protobuf list whose entries

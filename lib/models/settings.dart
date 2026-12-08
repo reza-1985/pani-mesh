@@ -13,6 +13,8 @@ library;
 
 import 'dart:convert';
 
+import '../services/proxy_uri.dart';
+
 import '../services/masque.dart';
 import '../services/warp.dart';
 
@@ -466,17 +468,51 @@ class ChainProxy {
   final String id;
   final String name;
   final String link;
+  final bool multiplex;
 
-  const ChainProxy({required this.id, required this.name, required this.link});
+  const ChainProxy({
+    required this.id,
+    required this.name,
+    required this.link,
+    this.multiplex = false,
+  });
 
   static ChainProxy? parse(Object? v) {
     final j = _map(v);
     final id = _strOrNull(j['id']), link = _strOrNull(j['link']);
     if (id == null || link == null) return null;
-    return ChainProxy(id: id, name: _strOrNull(j['name']) ?? id, link: link);
+    final supportsMultiplex = _supportsMultiplex(link);
+    return ChainProxy(
+      id: id,
+      name: _strOrNull(j['name']) ?? id,
+      link: link,
+      multiplex: supportsMultiplex && _bool(j['multiplex'], true),
+    );
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'link': link};
+  bool get supportsMultiplex => _supportsMultiplex(link);
+
+  static bool _supportsMultiplex(String link) {
+    try {
+      return ProxyUri.parse(link).supportsMultiplex;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  ChainProxy copyWith({bool? multiplex}) => ChainProxy(
+    id: id,
+    name: name,
+    link: link,
+    multiplex: multiplex ?? this.multiplex,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'link': link,
+    'multiplex': multiplex,
+  };
 }
 
 class EchSettings {
@@ -701,10 +737,15 @@ class SshSettings {
   final int tcpKeepAliveInterval;
   final int keepAliveInterval;
 
+  /// The server's key (SHA256:…), remembered after the first successful connection and sent back
+  /// on the next ones so only that server is trusted. Never shown or edited in the UI.
+  final String hostKey;
+
   const SshSettings({
     this.host = '', this.port = 22, this.user = '', this.password = '',
     this.privateKey = '', this.passphrase = '',
     this.tcpKeepAliveInterval = 15, this.keepAliveInterval = 15,
+    this.hostKey = '',
   });
 
   static SshSettings parse(Object? value) {
@@ -720,6 +761,7 @@ class SshSettings {
         d.tcpKeepAliveInterval,
       ),
       keepAliveInterval: _int(j['keepAliveInterval'], d.keepAliveInterval),
+      hostKey: _str(j['hostKey'], d.hostKey),
     );
   }
 
@@ -728,6 +770,7 @@ class SshSettings {
     'privateKey': privateKey, 'passphrase': passphrase,
     'tcpKeepAliveInterval': tcpKeepAliveInterval,
     'keepAliveInterval': keepAliveInterval,
+    'hostKey': hostKey,
   };
 
   bool get isConfigured => host.trim().isNotEmpty && user.trim().isNotEmpty &&
@@ -754,7 +797,7 @@ class MasqueSettings {
   /// Registered on first MASQUE connect (free); shared by every owner device.
   final MasqueAccount? account;
 
-  static const defaultSni = 'chatgpt.com';
+  static const defaultSni = 'speed.cloudflare.com';
 
   const MasqueSettings({
     this.transport = 'h2',
@@ -774,7 +817,7 @@ class MasqueSettings {
     const d = MasqueSettings();
     return MasqueSettings(
       transport: j['transport'] == 'h3' ? 'h3' : d.transport,
-      sni: _str(j['sni'], d.sni) == 'speed.cloudflare.com' ? d.sni : _str(j['sni'], d.sni),
+      sni: _str(j['sni'], d.sni),
       tlsFingerprint: _str(j['tlsFingerprint'], d.tlsFingerprint),
       endpoints: _strList(j['endpoints'], d.endpoints),
       speedTestInterval: _int(j['speedTestInterval'], d.speedTestInterval),

@@ -1,72 +1,69 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bpb/services/vpn_channel.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import 'local_proxy.dart';
 
-/// An exit IP and its two-letter country code (if known).
-typedef IpInfo = ({String ip, String? country});
-
 /// The two exit IPs the BPB panel shows: one for sites behind Cloudflare
 /// (reached through the worker's proxy IP) and one for all other sites.
+/// When disconnected, [local] holds the phone's real ISP IP/ISP.
 class MyIps {
-  final IpInfo? cloudflare;
-  final IpInfo? other;
-  const MyIps({this.cloudflare, this.other});
+  final ({String ip, String? isp})? cloudflare;
+  final ({String ip, String? isp})? other;
+  final ({String ip, String? isp})? local;
+  const MyIps({this.cloudflare, this.other, this.local});
+
+  /// True when connected (has tunnel exit IPs).
+  bool get isConnected => cloudflare != null || other != null;
+
+  /// True when disconnected but we have a local ISP IP.
+  bool get hasLocal => local != null;
 }
 
-/// Looks up both IPs through [proxyPort] (the tunnel's local proxy); the app's own
-/// traffic is excluded from the VPN, so a direct request would show the real IP.
-Future<MyIps> fetchMyIps({required int proxyPort}) async {
-  final client = proxiedClient(proxyPort);
-  final nocache = DateTime.now().millisecondsSinceEpoch;
+/// Fetches exit IPs through the tunnel when connected, and always fetches the local ISP IP.
+Future<MyIps> fetchMyIps({required bool connected}) async {
+  final local = await fetchMyIspIp();
 
-  Future<String?> get(String url) async {
-    try {
-      final res = await client
-          .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 20));
-      return res.statusCode == 200 ? res.body : null;
-    } catch (_) {
-      return null;
-    }
+  if (!connected) {
+    return MyIps(local: local);
   }
 
-  Future<IpInfo?> ipApi({String? ip}) async {
-    final path = ip == null ? '/json/' : '/json/$ip';
-    final body = await get(
-      Uri.http('ip-api.com', path, {
-        'fields': 'query,countryCode',
-        'nocache': '$nocache',
-      }).toString(),
-    );
-    if (body == null) return null;
-
-    try {
-      final data = jsonDecode(body) as Map<String, dynamic>;
-      final query = data['query'] as String?;
-      if (query == null || InternetAddress.tryParse(query) == null) return null;
-      return (ip: query, country: data['countryCode'] as String?);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<IpInfo?> cloudflareTargets() async {
-    // icanhazip is reached through the Cloudflare worker's proxy IP.
-    final body = await get('https://ipv4.icanhazip.com');
-    final ip = body?.trim();
-    if (ip == null || InternetAddress.tryParse(ip) == null) return null;
-    return ipApi(ip: ip);
-  }
-
+  final nocache = DateTime.now().millisecondsSinceEpoch.toString();
+  final uri = Uri.https('ipv4.geojs.io', '/v1/ip/geo.json', {
+    'nocache': nocache,
+  }).toString();
+  final uriCf = Uri.https('ifconfig.io', '/all.json', {'nocache': nocache}).toString();
   try {
-    final results = await Future.wait([cloudflareTargets(), ipApi()]);
-    return MyIps(cloudflare: results[0], other: results[1]);
-  } finally {
-    client.close();
+    final results = await Future.wait([
+      VpnChannel.getMyIp(uriCf),
+      VpnChannel.getMyIp(uri),
+    ]);
+    return MyIps(cloudflare: results[0], other: results[1], local: local);
+  } catch (_) {
+    return MyIps(local: local);
+  }
+}
+
+/// Local ISP IP
+Future<({String ip, String? isp})?> fetchMyIspIp() async {
+  try {
+    final uri = Uri.https('ipv4.geojs.io', '/v1/ip/geo.json', {
+      'nocache': DateTime.now().millisecondsSinceEpoch.toString(),
+    });
+
+    final response = await http.get(uri).timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) return null;
+    final data = jsonDecode(response.body);
+
+    return (
+      ip: data['ip'] as String,
+      isp: data['organization_name'] as String?,
+    );
+  } catch (_) {
+    return null;
   }
 }
 
@@ -76,7 +73,10 @@ String countryFlag(String code) => String.fromCharCodes(
 );
 
 /// HTTP client that goes through the tunnel when [proxyPort] is set.
-http.Client proxiedClient(int? proxyPort, {Duration connectTimeout = const Duration(seconds: 15)}) {
+http.Client proxiedClient(
+  int? proxyPort, {
+  Duration connectTimeout = const Duration(seconds: 15),
+}) {
   final inner = HttpClient()..connectionTimeout = connectTimeout;
   if (proxyPort != null) LocalProxy.apply(inner, port: proxyPort);
   return IOClient(inner);

@@ -1,6 +1,10 @@
-# Pani Mesh 1.3.5
+# Pani Mesh 1.3.6
 
-- Initial **Pani Mesh** Android release based on `bia-pain-bache/BPB-VPN` v1.3.5.
-- Custom Pani Mesh theme, app icon, and Quick Settings tile label.
+- Based on upstream `bia-pain-bache/BPB-VPN` v1.3.4, with the Pani Mesh theme, app icon, and Quick Settings tile label.
 - Out-of-the-box WARP and MASQUE support.
-- Updated APK release artifacts (`pani-mesh-1.3.5-*.apk`).
+- Chain Proxy MUX is now optional: Xray-core removed global MUX and now only VLESS and VMess support it on TCP, WS and HTTPUpgrade transport.
+- Updated domain fronting config and Psiphon combination, fixed leaks and routing.
+- Fixed domain fronting ping bug.
+- Updated worker script to reduce races and errors. This worker update is optional but recommended.
+- Added Markdown renderer for better release notes readability.
+- Updated APK release artifacts (`pani-mesh-1.3.6-*.apk`).

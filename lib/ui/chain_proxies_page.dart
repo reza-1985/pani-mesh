@@ -113,7 +113,18 @@ class ChainProxiesPage extends StatelessWidget {
           for (final c in chains)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: SettingsCard(children: [_ChainTile(chain: c)]),
+              child: SettingsCard(
+                children: [
+                  _ChainTile(chain: c),
+                  if (c.supportsMultiplex)
+                    SwitchListTile(
+                      title: const Text('Multiplexing'),
+                      value: c.multiplex,
+                      onChanged: (enabled) =>
+                          AppScope.read(context).setChainMultiplex(c, enabled),
+                    ),
+                ],
+              ),
             ),
         ],
       ),
@@ -131,19 +142,54 @@ class _ChainTile extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
   }
 
-  void _showQr(BuildContext context) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(chain.name),
-      content: SizedBox(
-        width: 260,
-        height: 260,
-        // Dark modules on white whatever the theme, so every scanner reads it.
-        child: QrImageView(data: chain.link, backgroundColor: Colors.white, padding: const EdgeInsets.all(12)),
+  void _showQr(BuildContext context) {
+    final result = QrValidator.validate(data: chain.link);
+    final qr = result.qrCode;
+    if (qr == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not generate QR code: ${result.error}')),
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(chain.name),
+        content: SizedBox(
+          width: 260,
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: SizedBox.square(
+              dimension: 260,
+              // Dark modules on white whatever the theme, so every scanner reads it.
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: ClipRect(
+                      child: FittedBox(
+                        child: SizedBox.square(
+                          // The QR painter rounds module sizes to half pixels.
+                          dimension: qr.moduleCount * 2.0,
+                          child: QrImageView.withQr(
+                            qr: qr,
+                            padding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
       ),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
-    ),
-  );
+    );
+  }
 
   Future<void> _delete(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -195,16 +241,19 @@ class _ChainTile extends StatelessWidget {
           IconButton(
             tooltip: 'Copy link',
             icon: const Icon(Symbols.content_copy_rounded),
+            visualDensity: VisualDensity.compact,
             onPressed: () => _copy(context),
           ),
           IconButton(
             tooltip: 'QR code',
             icon: const Icon(Symbols.qr_code_rounded),
+            visualDensity: VisualDensity.compact,
             onPressed: () => _showQr(context),
           ),
           IconButton(
             tooltip: 'Delete',
             icon: const Icon(Symbols.delete_rounded),
+            visualDensity: VisualDensity.compact,
             onPressed: () => _delete(context),
           ),
         ],

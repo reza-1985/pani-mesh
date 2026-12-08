@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../services/scanner_channel.dart';
-import '../services/xray_config.dart';
+import '../services/xray/xray_config_builder.dart';
 import '../state/app_state.dart';
 import 'prefs.dart';
 import 'theme.dart';
@@ -635,7 +635,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
             const Padding(
               padding: EdgeInsets.all(24),
               child: Text(
-                'No CIDR asset is available. Rebuild the app after fetching scanner CIDRs.',
+                'No CIDRs available. Update the geo assets in Settings.',
               ),
             ),
         ],

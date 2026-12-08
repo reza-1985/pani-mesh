@@ -2,14 +2,17 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
 import '../models/theme_color.dart';
+import '../services/cloudflare_api.dart';
 import '../services/scanner_channel.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
-import '../services/xray_config.dart';
+import '../services/xray/xray_config_builder.dart';
 import '../state/app_state.dart';
 import 'about_pani_dialog.dart';
 import 'cf_accounts_page.dart';
@@ -160,9 +163,9 @@ class SettingsPage extends StatelessWidget {
               ),
               const SwitchPref(
                 'device.lanSharing.enabled',
-                'Share over LAN',
+                'Share proxy',
                 icon: Symbols.lan_rounded,
-                subtitle: 'Share a Socks, HTTP proxy on port 10808',
+                subtitle: 'Share a Socks, HTTP proxy on LAN',
               ),
               if (d.lanSharing) ...[
                 const TextPref(
@@ -1218,11 +1221,16 @@ class _DeploymentTile extends StatelessWidget {
     final key = AppState.deploymentKey(s.account, s.deployment);
     final deploying = state.isDeploying(s.account, s.deployment);
     final error = state.deployErrors[key];
+    final needsUpdate = s.deployment.version < CloudflareApi.minWorkerVersion;
     // Proxy IPs and the fallback website deploy right away; only a failure stays on screen.
     final status = deploying
         ? 'Deploying…'
+        : error != null
+        ? '${s.deployment.pending ? 'Not deployed' : 'Update failed'}: $error'
         : s.deployment.pending
-        ? 'Not deployed${error != null ? ': $error' : ' yet'}'
+        ? 'Not deployed yet'
+        : needsUpdate
+        ? 'Worker update required'
         : null;
     final all = s.account.deployments;
     return ListTile(
@@ -1250,7 +1258,7 @@ class _DeploymentTile extends StatelessWidget {
               height: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : s.deployment.pending
+          : (s.deployment.pending || error != null || needsUpdate)
           ? IconButton(
               tooltip: 'Deploy again',
               icon: const Icon(Symbols.refresh_rounded),
@@ -1436,9 +1444,32 @@ class _UpdateTileState extends State<_UpdateTile> {
       builder: (context) => AlertDialog(
         title: Text('Pani Mesh ${update.version} is available'),
         content: SingleChildScrollView(
-          child: Text(
-            update.notes.isEmpty ? 'No release notes.' : update.notes,
-          ),
+          child: update.notes.isEmpty
+              ? const Text('No release notes.')
+              : MarkdownBody(
+                  data: update.notes,
+                  blockSyntaxes: [_OmitHtmlTableSyntax()],
+                  imageBuilder: (uri, title, alt) {
+                    final description = alt?.isNotEmpty == true
+                        ? alt!
+                        : 'Image';
+                    if (uri.scheme != 'https' && uri.scheme != 'http') {
+                      return Text('$description (image unavailable)');
+                    }
+                    final imageUri = uri.host == 'img.shields.io'
+                        ? uri.replace(
+                            host: 'raster.shields.io',
+                            path: uri.path.replaceFirst(RegExp(r'\.svg$'), ''),
+                          )
+                        : uri;
+                    return Image.network(
+                      imageUri.toString(),
+                      semanticLabel: description,
+                      errorBuilder: (context, error, stackTrace) =>
+                          Text('$description (image unavailable)'),
+                    );
+                  },
+                ),
         ),
         actions: [
           TextButton(
@@ -1478,6 +1509,34 @@ class _UpdateTileState extends State<_UpdateTile> {
           : null,
       onTap: _checking ? null : _check,
     );
+  }
+}
+
+class _OmitHtmlTableSyntax extends md.BlockSyntax {
+  static final _start = RegExp(r'^ {0,3}<table(?:\s|>)', caseSensitive: false);
+  static final _end = RegExp(r'</table\s*>', caseSensitive: false);
+
+  @override
+  RegExp get pattern => _start;
+
+  @override
+  bool canParse(md.BlockParser parser) {
+    if (!super.canParse(parser)) return false;
+    for (var offset = 0; ; offset++) {
+      final line = parser.peek(offset);
+      if (line == null) return false;
+      if (_end.hasMatch(line.content)) return true;
+    }
+  }
+
+  @override
+  md.Node? parse(md.BlockParser parser) {
+    while (!parser.isDone) {
+      final isLast = _end.hasMatch(parser.current.content);
+      parser.advance();
+      if (isLast) break;
+    }
+    return md.Text('');
   }
 }
 

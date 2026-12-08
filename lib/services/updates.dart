@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 class AppUpdate {
   final String version;
 
-  /// The release notes (Markdown, shown as text).
+  /// The release notes in Markdown.
   final String notes;
 
   /// The release page.
