@@ -445,14 +445,23 @@ void main() {
     }
   });
 
-  test('SNI presets: the default first, then Reza\'s list, no duplicates', () {
+  test('SNI presets: 30 unique domains, diverse first batch, Cloudflare not first', () {
     final presets = MasqueSettings.sniPresets;
-    expect(presets.first, MasqueSettings.defaultSni);
     expect(presets.length, 30);
     expect(presets.toSet().length, presets.length);
+    expect(presets.first, isNot(MasqueSettings.defaultSni));
+    expect(presets, contains(MasqueSettings.defaultSni));
+    // First parallel batch of 5 spans distinct families (no Cloudflare, at most 1 ChatGPT).
+    final firstBatch = presets.take(5).toList();
+    expect(firstBatch, isNot(contains(MasqueSettings.defaultSni)));
+    expect(
+      firstBatch.where((s) => s.contains('chatgpt') || s.contains('openai')),
+      hasLength(1),
+    );
     expect(
       presets,
       containsAll([
+        MasqueSettings.defaultSni,
         'chatgpt.com',
         'www.chatgpt.com',
         'chat.openai.com',
@@ -565,6 +574,40 @@ void main() {
     }
     // The scanner domain falls back too.
     expect(builder.scannerDomain(masque: true), MasqueSettings.defaultSni);
+    // When Auto is active and a lastWorkingSni exists, prefer it over defaultSni.
+    final withLast = XrayConfigBuilder(
+      Profile.fromJson(masque({'sni': 'auto', 'lastWorkingSni': 'qaraati.ir'})),
+      const DeviceSettings(),
+      resolver: (host, {required bool ipv6}) async => const [],
+    );
+    expect(withLast.scannerDomain(masque: true), 'qaraati.ir');
+  });
+
+  test('masqueProbeOutbounds builds clean templates capped at maxEndpoints', () {
+    final builder = XrayConfigBuilder(
+      Profile.fromJson({
+        ...masque({
+          'transport': 'h2',
+          'endpoints': [
+            '162.159.198.2:443',
+            '162.159.198.2:8443',
+            '162.159.198.2:2053',
+          ],
+        }),
+      }),
+      DeviceSettings.fromJson({
+        'connection': {'masqueVariant': 'obfuscated'},
+      }),
+    );
+    final outbounds = builder.masqueProbeOutbounds(maxEndpoints: 2);
+    expect(outbounds, hasLength(2));
+    expect(outbounds[0]['protocol'], 'masque');
+    expect(outbounds[0]['settings'], {'address': '162.159.198.2', 'port': 443});
+    expect(outbounds[1]['settings'], {'address': '162.159.198.2', 'port': 8443});
+    final stream = outbounds[0]['streamSettings'] as Map;
+    expect(stream, isNot(contains('sockopt')));
+    expect(stream['finalmask'], isNotNull);
+    expect((stream['tlsSettings'] as Map)['alpn'], ['h2']);
   });
 
   test('auto-SNI settings round-trip through JSON', () {

@@ -122,6 +122,67 @@ class VpnChannel {
     return (ok: ok, latency: ok && latency is num ? latency.toDouble() : null);
   }
 
+  /// Probes a batch of candidate MASQUE SNIs in parallel through a temporary
+  /// headless Xray instance (no TUN device). Returns the first SNI that passed
+  /// an HTTP GET to [probeUrl].
+  static Future<
+    ({
+      bool ok,
+      String? sni,
+      int? latencyMs,
+      bool cancelled,
+      String? error,
+    })
+  >
+  probeMasqueSni({
+    required List<Map<String, dynamic>> outbounds,
+    required List<String> snis,
+    required String probeUrl,
+    int timeoutMs = 6000,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      throw UnsupportedError('SNI probing is currently available on Android only.');
+    }
+    final raw = await _methods.invokeMethod<String>(
+      'probeMasqueSni',
+      jsonEncode({
+        'outbounds': outbounds,
+        'snis': snis,
+        'probeUrl': probeUrl,
+        'timeoutMs': timeoutMs,
+      }),
+    );
+    if (raw == null || raw.isEmpty) {
+      return (
+        ok: false,
+        sni: null,
+        latencyMs: null,
+        cancelled: false,
+        error: 'SNI probe returned no result',
+      );
+    }
+    final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    final ok = map['ok'] == true;
+    final latency = map['latencyMs'];
+    return (
+      ok: ok,
+      sni: map['sni'] as String?,
+      latencyMs: latency is num ? latency.toInt() : null,
+      cancelled: map['cancelled'] == true,
+      error: map['error'] as String?,
+    );
+  }
+
+  /// Cancels any in-flight [probeMasqueSni] batch.
+  static Future<void> cancelSniProbe() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _methods.invokeMethod('cancelSniProbe');
+    } catch (_) {
+      // Ignore if already idle or unsupported.
+    }
+  }
+
   /// The end of Xray's log for the current/last connection.
   static Future<String> readLog({String log = 'xray'}) async =>
       await _methods.invokeMethod<String>('readLog', {'log': log}) ?? '';

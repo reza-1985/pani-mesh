@@ -129,6 +129,7 @@ class MainActivity : FlutterActivity() {
         stateListener?.let { CoreManager.removeListener(it) }
         scannerPolling.set(false)
         scannerBridge.closeScan()
+        Xray.cancelSNIProbe()
         scannerPoller.shutdown()
         background.shutdown()
         super.onDestroy()
@@ -324,6 +325,21 @@ class MainActivity : FlutterActivity() {
                     return
                 }
                 runInBackground(result) { Xray.checkDNSJSON(request) }
+            }
+            "probeMasqueSni" -> {
+                val request = call.arguments as? String
+                if (request.isNullOrBlank()) {
+                    result.error("ARG", "SNI probe request is required", null)
+                    return
+                }
+                runInBackground(result) {
+                    CoreManager.initEnv(this)
+                    Xray.probeMasqueSNIJSON(request)
+                }
+            }
+            "cancelSniProbe" -> {
+                Xray.cancelSNIProbe()
+                result.success(null)
             }
             "stopSetupTor" -> runInBackground(result) {
                 SetupTor.stop()
