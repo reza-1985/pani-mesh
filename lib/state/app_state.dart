@@ -902,12 +902,14 @@ class AppState extends ChangeNotifier {
     _autoSniCancelled = true;
     _masqueRecoveryTimer?.cancel();
     _masqueRecoveryTimer = null;
-    await VpnChannel.cancelSniProbe();
-    if (_autoSniRunning && status == VpnStatus.connecting) {
-      status = VpnStatus.disconnected;
-      _autoSniDetail = null;
-      exitDetail = null;
-      notifyListeners();
+    if (_autoSniRunning) {
+      await VpnChannel.cancelSniProbe();
+      if (status == VpnStatus.connecting) {
+        status = VpnStatus.disconnected;
+        _autoSniDetail = null;
+        exitDetail = null;
+        notifyListeners();
+      }
     }
     await VpnChannel.stop();
   }
@@ -926,7 +928,7 @@ class AppState extends ChangeNotifier {
     }
     if (mode == ConnectionMode.masque && profile.masque.autoSni) {
       _autoSniCancelled = true;
-      await VpnChannel.cancelSniProbe();
+      if (_autoSniRunning) await VpnChannel.cancelSniProbe();
       await VpnChannel.stop();
       await _waitForStatus(VpnStatus.disconnected, const Duration(seconds: 5));
       status = VpnStatus.disconnected;
