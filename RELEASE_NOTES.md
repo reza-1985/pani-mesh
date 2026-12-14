@@ -2,6 +2,7 @@
 
 # پانی مش 1.3.9 (Pani Mesh 1.3.9)
 
+- **آپدیت خودکار و نصب مستقیم درون‌برنامه‌ای:** بررسی خودکار نسخه جدید ۵ ثانیه پس از باز شدن برنامه (و تکرار خودکار پس از اتصال VPN در صورت نبود دسترسی مستقیم به گیت‌هاب)، نمایش بنر و پنجره آپدیت روی صفحه اصلی، دانلود فایل APK با نوار پیشرفت از داخل برنامه و باز شدن مستقیم نصب‌کننده اندروید.
 - **انتخابگر SNI روی صفحه اصلی:** اضافه شدن ردیف انتخاب SNI برای حالت MASQUE مستقیم در کارت اتصال صفحه اصلی (شامل `Auto`، لیست شماره‌دار هر ۳۰ دامنه و `Custom…`).
 - **تست هوشمند همه ۳۰ دامنه با تایم‌اوت ۶ ثانیه‌ای:** برداشتن محدودیت ۶تایی قبلی و بررسی تک‌به‌تک همه ۳۰ SNI با هسته سبک Go (بدون قطع‌ووصل مکرر آیکون VPN) و تایم‌اوت حداکثر ۶ ثانیه برای هر SNI.
 - **نمایش زنده شماره و نام SNI:** نمایش دقیق وضعیت تست زیر دکمه اتصال (مثلاً `SNI 11/30 · tgju.org`) و ثبت خودکار SNI برنده در تنظیمات و صفحه اصلی.
@@ -14,6 +15,7 @@
 
 ## English Summary
 
+- **Automatic startup update check & in-app APK install:** Automatically checks GitHub `releases/latest` 5 seconds after launch (and retries once after VPN connects if GitHub was unreachable beforehand), displays an update dialog & home screen banner, downloads the matching ABI APK with a live progress bar inside the app, and launches Android's package installer directly.
 - **Home screen MASQUE SNI picker:** Added an SNI selector directly to the main screen connection card (`Auto`, numbered list of all 30 presets, and `Custom…`).
 - **All 30 SNIs tested with 6-second timeout:** Removed the 6-attempt cap and switched to a headless Go SNI prober (`ProbeMasqueSNIJSON`) with a 6s timeout per SNI and zero TUN flicker.
 - **Exact live SNI progress pill:** Displays exact index and hostname while connecting (e.g. `SNI 11/30 · tgju.org`), updating the shown SNI once connected.

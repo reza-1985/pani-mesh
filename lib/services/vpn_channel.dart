@@ -257,6 +257,29 @@ class VpnChannel {
     }
   }
 
+  /// Cache directory exposed by FileProvider for downloaded update APKs, or
+  /// null if unavailable (e.g. non-Android or unit tests).
+  static Future<String?> updateCacheDir() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _methods.invokeMethod<String>('updateCacheDir');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Launches Android's package installer for the APK at [path]. Returns false
+  /// if no installer activity handled it.
+  static Future<bool> installApk(String path) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      return await _methods.invokeMethod<bool>('installApk', {'path': path}) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Domain Fronting's CA files (bpb-cert.crt / .key) are in the app's storage.
   static Future<bool> mitmCaExists() async =>
       await _methods.invokeMethod<bool>('mitmCaExists') ?? false;

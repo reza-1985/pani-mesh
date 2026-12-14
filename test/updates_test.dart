@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bpb/services/updates.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,5 +61,48 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('cleanUpdateNotes strips GitHub RTL div wrappers', () {
+    const raw = '<div dir="rtl">\n\n# عنوان\n\n- نکته\n\n</div>\n';
+    expect(cleanUpdateNotes(raw), '# عنوان\n\n- نکته');
+  });
+
+  test('downloadUpdateApk streams bytes, reports progress, and cleans up on error', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final payload = List<int>.filled(4096, 42);
+    server.listen((req) async {
+      if (req.uri.path == '/ok.apk') {
+        req.response.headers.contentLength = payload.length;
+        req.response.add(payload);
+        await req.response.close();
+      } else {
+        req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+      }
+    });
+
+    final tmp = await Directory.systemTemp.createTemp('pani_update_test_');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final out = File('${tmp.path}/app.apk');
+    final progress = <double?>[];
+    await downloadUpdateApk(
+      'http://127.0.0.1:${server.port}/ok.apk',
+      out,
+      onProgress: progress.add,
+    );
+    expect(await out.readAsBytes(), payload);
+    expect(progress, isNotEmpty);
+    expect(progress.last, 1.0);
+
+    final bad = File('${tmp.path}/bad.apk');
+    await expectLater(
+      downloadUpdateApk('http://127.0.0.1:${server.port}/missing.apk', bad),
+      throwsA(isA<UpdateException>()),
+    );
+    expect(await bad.exists(), isFalse);
+    expect(await File('${bad.path}.part').exists(), isFalse);
   });
 }

@@ -13,6 +13,7 @@ import 'log_page.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'status_card.dart';
+import 'update_dialog.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -20,6 +21,16 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final pendingUpdate = state.availableUpdate;
+    if (pendingUpdate != null &&
+        !state.updateDismissed &&
+        !state.updateDialogShown) {
+      state.markUpdateDialogShown();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        showUpdateDialog(context, state, pendingUpdate);
+      });
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -69,6 +80,8 @@ class HomePage extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 16),
           child: Column(
             children: [
+              if (state.availableUpdate != null && !state.updateDismissed)
+                const _UpdateAvailableBanner(),
               if (state.needsReconnect) const _ReconnectBanner(),
               const _WorkerUpdateBanner(),
               const SizedBox(height: 16),
@@ -85,6 +98,49 @@ class HomePage extends StatelessWidget {
                 const _UsageCard(),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpdateAvailableBanner extends StatelessWidget {
+  const _UpdateAvailableBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final update = state.availableUpdate;
+    if (update == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      shape: roundedShape(
+        kCardRadius,
+        side: BorderSide(
+          color: scheme.primary.withValues(alpha: 0.45),
+          width: 0.9,
+        ),
+      ),
+      color: scheme.surfaceContainer,
+      elevation: 0,
+      child: ListTile(
+        leading: Icon(Symbols.system_update_rounded, color: scheme.primary),
+        title: Text('Pani Mesh ${update.version} available'),
+        subtitle: const Text('Tap to download and install.'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilledButton.tonal(
+              onPressed: () => showUpdateDialog(context, state, update),
+              child: const Text('Update'),
+            ),
+            IconButton(
+              tooltip: 'Dismiss',
+              icon: const Icon(Symbols.close_rounded, size: 18),
+              onPressed: state.dismissUpdate,
+            ),
+          ],
         ),
       ),
     );

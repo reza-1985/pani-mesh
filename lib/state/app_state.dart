@@ -183,6 +183,14 @@ class AppState extends ChangeNotifier {
   Timer? _trafficTimer;
   Timer? _lanTimer;
   Timer? _masqueRecoveryTimer;
+  Timer? _updateTimer;
+
+  /// Newer GitHub release discovered automatically on startup or after connect.
+  AppUpdate? availableUpdate;
+  bool updateDismissed = false;
+  bool updateDialogShown = false;
+  bool _autoUpdateChecked = false;
+  bool _autoUpdateChecking = false;
 
   bool get isConnected => status == VpnStatus.connected;
   bool get isBusy =>
@@ -375,6 +383,10 @@ class AppState extends ChangeNotifier {
       const Duration(seconds: 5),
       (_) => refreshLocalIps(),
     );
+    _updateTimer = Timer(
+      const Duration(seconds: 5),
+      () => unawaited(checkForUpdateSilently()),
+    );
   }
 
   static Map<String, dynamic> _decodeMap(String? raw) {
@@ -393,6 +405,7 @@ class AppState extends ChangeNotifier {
     _trafficTimer?.cancel();
     _lanTimer?.cancel();
     _masqueRecoveryTimer?.cancel();
+    _updateTimer?.cancel();
     super.dispose();
   }
 
@@ -562,6 +575,9 @@ class AppState extends ChangeNotifier {
         unawaited(refreshMyIps());
         unawaited(refreshUsage());
         _redeployDue(); // The API may only be reachable through the tunnel.
+        if (!_autoUpdateChecked && !_autoUpdateChecking) {
+          unawaited(checkForUpdateSilently());
+        }
       }
     } else {
       _trafficTimer?.cancel();
@@ -1030,13 +1046,47 @@ class AppState extends ChangeNotifier {
     final info = await VpnChannel.appInfo();
     final client = proxiedClient(isConnected ? LocalProxy.port : null);
     try {
-      return await UpdateChecker(client)
+      final update = await UpdateChecker(client)
           .check(installed: info.version, abis: info.abis);
+      _autoUpdateChecked = true;
+      if (update != null && availableUpdate?.version != update.version) {
+        availableUpdate = update;
+        updateDismissed = false;
+        notifyListeners();
+      } else if (update == null && availableUpdate != null) {
+        availableUpdate = null;
+        notifyListeners();
+      }
+      return update;
     } on UpdateException catch (e) {
       throw StateError(e.message);
     } finally {
       client.close();
     }
+  }
+
+  /// Background startup / post-connect update check. Fails silently on network
+  /// errors so it can retry automatically once the VPN tunnel connects.
+  Future<void> checkForUpdateSilently() async {
+    if (_autoUpdateChecked || _autoUpdateChecking) return;
+    _autoUpdateChecking = true;
+    try {
+      await checkForUpdate();
+    } catch (_) {
+      // Unreachable before VPN connects; retry once connected.
+    } finally {
+      _autoUpdateChecking = false;
+    }
+  }
+
+  void dismissUpdate() {
+    if (updateDismissed) return;
+    updateDismissed = true;
+    notifyListeners();
+  }
+
+  void markUpdateDialogShown() {
+    updateDialogShown = true;
   }
 
   /// Replaces Xray's geo files with the latest Iran-v2ray-rules release's, through the tunnel

@@ -359,6 +359,35 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(opened)
             }
+            "updateCacheDir" -> {
+                val dir = File(cacheDir, "shared").apply { mkdirs() }
+                result.success(dir.absolutePath)
+            }
+            "installApk" -> {
+                val path = call.argument<String>("path") ?: ""
+                try {
+                    val file = File(path)
+                    if (!file.exists()) {
+                        result.error("NO_FILE", "APK file does not exist", null)
+                        return
+                    }
+                    val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+                    val intent = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val handlers = packageManager.queryIntentActivities(intent, 0)
+                    if (handlers.isEmpty()) {
+                        result.success(false)
+                        return
+                    }
+                    startActivity(intent)
+                    result.success(true)
+                } catch (e: ActivityNotFoundException) {
+                    result.success(false)
+                } catch (e: Exception) {
+                    result.error("INSTALL", e.message ?: e.toString(), null)
+                }
+            }
             else -> result.notImplemented()
         }
     }

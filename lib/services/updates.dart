@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -91,4 +92,70 @@ int compareVersions(String a, String b) {
     if (x != y) return x.compareTo(y);
   }
   return 0;
+}
+
+/// Strips GitHub RTL wrapper tags (`<div dir="rtl">` / `</div>`) so Flutter's
+/// Markdown renderer displays clean text without raw HTML lines.
+String cleanUpdateNotes(String raw) => raw
+    .replaceAll(RegExp(r'^\s*<div\s+dir="rtl"\s*>\s*$', multiLine: true), '')
+    .replaceAll(RegExp(r'^\s*</div>\s*$', multiLine: true), '')
+    .trim();
+
+/// Downloads an update APK from [url] to [file], reporting 0..1 progress (null
+/// while content-length is unknown). Routes through `127.0.0.1:[proxyPort]`
+/// when the VPN tunnel is active. Leaves no partial file behind on failure.
+Future<void> downloadUpdateApk(
+  String url,
+  File file, {
+  void Function(double? progress)? onProgress,
+  int? proxyPort,
+}) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 20)
+    ..findProxy = (_) =>
+        proxyPort == null ? 'DIRECT' : 'PROXY 127.0.0.1:$proxyPort; DIRECT';
+  final part = File('${file.path}.part');
+  try {
+    final req = await client.getUrl(Uri.parse(url));
+    req.followRedirects = true;
+    req.maxRedirects = 8;
+    final res = await req.close().timeout(const Duration(seconds: 30));
+    if (res.statusCode != HttpStatus.ok) {
+      throw UpdateException('Download failed (HTTP ${res.statusCode})');
+    }
+    final total = res.contentLength;
+    var received = 0;
+    var lastReported = -1.0;
+    if (total <= 0) onProgress?.call(null);
+    await part.parent.create(recursive: true);
+    final sink = part.openWrite();
+    try {
+      await for (final chunk in res) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          final p = (received / total).clamp(0.0, 1.0);
+          if (p - lastReported >= 0.01 || p >= 1.0) {
+            lastReported = p;
+            onProgress?.call(p);
+          }
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    if (await file.exists()) await file.delete();
+    await part.rename(file.path);
+  } catch (e) {
+    if (await part.exists()) {
+      try {
+        await part.delete();
+      } catch (_) {}
+    }
+    if (e is UpdateException) rethrow;
+    throw UpdateException('Download failed: $e');
+  } finally {
+    client.close(force: true);
+  }
 }
