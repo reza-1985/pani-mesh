@@ -777,42 +777,24 @@ class AppState extends ChangeNotifier {
     }
 
     final probeOutbounds = builder.masqueProbeOutbounds(maxEndpoints: 2);
-    const batchSize = 5;
-    final batches = <({List<String> snis, int timeoutMs})>[];
-    var offset = 0;
-    // When a specific SNI is set (either user-selected or previously working)
-    // and we aren't recovering from its failure, quickly check it solo first
-    // so same-ISP reconnects and manual SNI picks keep that exact SNI.
-    if (!isAuto && skipSni == null) {
-      batches.add((snis: [candidates.first], timeoutMs: 4500));
-      offset = 1;
-    }
-    while (offset < candidates.length) {
-      final end = (offset + batchSize < candidates.length)
-          ? offset + batchSize
-          : candidates.length;
-      batches.add((snis: candidates.sublist(offset, end), timeoutMs: 6000));
-      offset = end;
-    }
+    const probeTimeoutMs = 6000;
+    const connectTimeout = Duration(seconds: 6);
+    final total = candidates.length;
 
     String? lastError;
-    var tested = 0;
-    for (final batch in batches) {
+    for (var i = 0; i < total; i++) {
       if (_autoSniCancelled) return;
-      final label = batch.snis.length == 1
-          ? 'Checking ${batch.snis.first}…'
-          : 'Testing SNIs (${tested + 1}–${tested + batch.snis.length}/${candidates.length})…';
-      _setAutoSniDetail(label);
-      tested += batch.snis.length;
+      final sni = candidates[i];
+      _setAutoSniDetail('SNI ${i + 1}/$total · $sni');
 
       final ({bool ok, String? sni, int? latencyMs, bool cancelled, String? error})
       probe;
       try {
         probe = await VpnChannel.probeMasqueSni(
           outbounds: probeOutbounds,
-          snis: batch.snis,
+          snis: [sni],
           probeUrl: XrayConfigBuilder.probeUrl,
-          timeoutMs: batch.timeoutMs,
+          timeoutMs: probeTimeoutMs,
         );
       } catch (e) {
         lastError = e is StateError ? e.message : '$e';
@@ -828,7 +810,7 @@ class AppState extends ChangeNotifier {
       }
 
       final winner = probe.sni!;
-      _setAutoSniDetail('Connecting ($winner)…');
+      _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
       try {
         await _start(masqueSni: winner);
       } catch (e) {
@@ -836,7 +818,7 @@ class AppState extends ChangeNotifier {
         continue;
       }
 
-      if (await _waitForConnect(const Duration(seconds: 12))) {
+      if (await _waitForConnect(connectTimeout)) {
         _storeWinningSni(winner);
         _autoSniDetail = null;
         exitDetail = null;

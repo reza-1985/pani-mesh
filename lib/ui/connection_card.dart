@@ -7,6 +7,7 @@ import '../services/my_ip.dart';
 import '../services/xray/models.dart';
 import '../state/app_state.dart';
 import 'chip_menu.dart';
+import 'masque_sni_picker.dart';
 import 'theme.dart';
 
 /// The connection's settings, above the status card: its type and mode, and where traffic
@@ -98,6 +99,19 @@ class ConnectionCard extends StatelessWidget {
                       icon: Symbols.instant_mix_rounded,
                       label: 'Mode',
                       selector: _ModeSelector(),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            // MASQUE SNI selector directly on the main screen.
+            AnimatedSize(
+              duration: _rowAnimation,
+              curve: Curves.easeInOut,
+              alignment: Alignment.topCenter,
+              child: state.mode == ConnectionMode.masque
+                  ? const _Row(
+                      icon: Symbols.host_rounded,
+                      label: 'SNI',
+                      selector: _MasqueSniSelector(),
                     )
                   : const SizedBox(width: double.infinity),
             ),
@@ -280,6 +294,53 @@ class _ModeSelector extends StatelessWidget {
       label: (v) => v.label(state.mode),
       onSelected: state.setVariant,
       enabled: !state.isBusy,
+    );
+  }
+}
+
+/// Stadium chip on the home screen for picking the MASQUE SNI (Auto, presets,
+/// or Custom) without opening Settings.
+class _MasqueSniSelector extends StatelessWidget {
+  const _MasqueSniSelector();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final raw = state.profile.masque.sni;
+    final label = raw.isEmpty || MasqueSettings.isAuto(raw) ? 'Auto' : raw;
+    final enabled = !state.isBusy;
+
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: enabled ? () => showMasqueSniPicker(context, state) : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 185),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge,
+                ),
+              ),
+              Icon(
+                Symbols.expand_more_rounded,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

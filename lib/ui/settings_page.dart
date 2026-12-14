@@ -21,6 +21,7 @@ import 'cloudflare_scanner_page.dart';
 import 'dns_page.dart';
 import 'fragments_page.dart';
 import 'license_page.dart';
+import 'masque_sni_picker.dart';
 import 'noises_page.dart';
 import 'per_app_page.dart';
 import 'prefs.dart';
@@ -1599,8 +1600,6 @@ String prettyJson(Object value) =>
 class _MasqueSniPref extends StatelessWidget {
   const _MasqueSniPref();
 
-  static const _customKey = '__custom__';
-
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -1618,61 +1617,7 @@ class _MasqueSniPref extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      onTap: () async {
-        final presets = MasqueSettings.sniPresets;
-        final selected = await showDialog<String>(
-          context: context,
-          builder: (context) => SimpleDialog(
-            title: const Text('SNI'),
-            children: [
-              RadioGroup<String>(
-                groupValue: isAuto || presets.contains(value) ? value : null,
-                onChanged: (v) => Navigator.of(context).pop(v),
-                child: Column(
-                  children: [
-                    RadioListTile<String>(
-                      value: MasqueSettings.sniAuto,
-                      title: const Text('Auto'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
-                    ),
-                    for (final s in presets)
-                      RadioListTile<String>(
-                        value: s,
-                        title: Text(s),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                        ),
-                      ),
-                    ListTile(
-                      title: const Text('Custom…'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
-                      onTap: () => Navigator.of(context).pop(_customKey),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-        if (selected == null || selected == value) return;
-        if (selected == _customKey) {
-          if (!context.mounted) return;
-          final custom = await showTextInputDialog(
-            context,
-            title: 'SNI',
-            initial: isAuto || presets.contains(value) ? '' : value,
-            hint: MasqueSettings.defaultSni,
-            validator: validateHost,
-          );
-          if (custom != null) state.write('masque.sni', custom);
-          return;
-        }
-        state.write('masque.sni', selected);
-      },
+      onTap: () => showMasqueSniPicker(context, state),
     );
   }
 }

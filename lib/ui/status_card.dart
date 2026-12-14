@@ -109,6 +109,36 @@ animation: _animController,
             busy: busy,
             onTap: status == VpnStatus.disconnecting ? null : state.toggle, // busy ? null : state.toggle,
           ),
+          if (status == VpnStatus.connecting && state.exitDetail != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.07)
+                    : theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _purple.withValues(alpha: 0.45),
+                  width: 0.9,
+                ),
+              ),
+              child: Text(
+                state.exitDetail!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.92)
+                      : theme.colorScheme.onSurface,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           _Metrics(
             durationText: durationText,
@@ -162,7 +192,6 @@ final Animation<double> animation;
         ? Colors.white.withValues(alpha: 0.92)
         : theme.colorScheme.onSurface;
 
-    final exitDetail = AppScope.of(context).exitDetail;
     return Semantics(
       button: true,
       label: status == VpnStatus.disconnected ? 'Connect' : 'Disconnect',
@@ -263,18 +292,6 @@ if (status == VpnStatus.connecting) ...[
 const SizedBox(height: 2),
 Text('TAP TO CANCEL', textAlign: TextAlign.center, style: TextStyle(color: labelColor.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 1.0)),
 ],
-                    if (status == VpnStatus.connecting && exitDetail != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        exitDetail,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: labelColor.withValues(alpha: 0.7),
-                          fontSize: 9,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
                     ],
                   ), ),
                     ],
