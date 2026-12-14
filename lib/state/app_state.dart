@@ -215,6 +215,7 @@ class AppState extends ChangeNotifier {
         ConnectionMode.warp => true,
         ConnectionMode.masque => true,
         ConnectionMode.ssh => profile.ssh.isConfigured,
+        ConnectionMode.serverless => device.showServerless,
         _ => true,
       })
         m,

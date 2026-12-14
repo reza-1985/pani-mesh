@@ -51,7 +51,7 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final p = state.profile;
-    final d = state.device;
+    final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
@@ -86,6 +86,186 @@ class SettingsPage extends StatelessWidget {
           ),
         ],
       ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          const SectionHeader('MASQUE'),
+          SettingsCard(
+            children: [
+              const _MasqueSniPref(),
+              const ChoicePref('masque.transport', 'Transport', {
+                'h2': 'H2 · TCP',
+                'h3': 'H3 · QUIC',
+              }, icon: Symbols.swap_horiz_rounded),
+              const ListPref(
+                'masque.endpoints',
+                'Endpoints',
+                icon: Symbols.list_arrow_rounded,
+                hint: '162.159.198.1:443\n[2606:4700:103::1]:443',
+                help: 'Each endpoint in a new line. Include at least two IPv4 endpoints.',
+                itemValidator: validateEndpoint,
+                listValidator: validateIpv4Endpoints,
+              ),
+              ListTile(
+                leading: const Icon(Symbols.manage_search_rounded),
+                title: const Text('Scan endpoints'),
+                subtitle: const Text('Find fast IPs for MASQUE'),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CloudflareScannerPage(
+                      protocol: p.masque.transport == 'h3'
+                          ? ScanProtocol.masqueH3
+                          : ScanProtocol.masqueH2,
+                    ),
+                  ),
+                ),
+              ),
+              const _MasqueAccountTile(),
+            ],
+          ),
+
+          const SectionHeader('WARP'),
+          SettingsCard(
+            children: [
+              const ListPref(
+                'warp.endpoints',
+                'Endpoints',
+                icon: Symbols.list_arrow_rounded,
+                hint: 'engage.cloudflareclient.com:2408\n162.159.192.1:2408\n[2606:4700:d0::a29f:c001]:2408',
+                help: 'Cloudflare Warp endpoints. Include at least two IPv4 endpoints.',
+                itemValidator: validateEndpoint,
+                listValidator: validateIpv4Endpoints,
+              ),
+              ListTile(
+                leading: const Icon(Symbols.manage_search_rounded),
+                title: const Text('Scan endpoints'),
+                subtitle: const Text('Find fast IPs for WARP'),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const CloudflareScannerPage(
+                      protocol: ScanProtocol.warp,
+                    ),
+                  ),
+                ),
+              ),
+              const _WarpAccountTile(),
+            ],
+          ),
+
+          const SectionHeader('Tor'),
+          SettingsCard(
+            children: [
+              ListTile(
+                leading: const Icon(Symbols.download_rounded),
+                title: const Text('Get bridges'),
+                subtitle: const Text('Fresh bridges from Tor'),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const TorBridgesPage()),
+                ),
+              ),
+              const ListPref(
+                'tor.bridges',
+                'Custom bridges',
+                icon: Symbols.list_arrow_rounded,
+                hint: 'webtunnel [2001:db8::1]:443 FINGERPRINT url=https://example.com/path ver=0.0.1',
+                help:
+                    'Used by the Tor Custom bridges mode. One bridge per line, as given by '
+                    'bridges.torproject.org or @GetBridgesBot (webtunnel, obfs4, snowflake).',
+                itemValidator: validateBridge,
+                commaSeparated: false,
+              ),
+            ],
+          ),
+
+          const SectionHeader('Appearance'),
+          const SettingsCard(children: [_ThemeModeTile(), _ThemeColorTile()]),
+
+          const SizedBox(height: 16),
+          SettingsCard(
+            children: [
+              ListTile(
+                leading: Icon(Symbols.tune_rounded, color: scheme.primary),
+                title: const Text('Advanced'),
+                subtitle: const Text(
+                  'Global, Routing, VLESS, SSH, Serverless, Backup',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const AdvancedSettingsPage(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SectionHeader('About'),
+          SettingsCard(
+            children: [
+              const _VersionTile(),
+              const _UpdateTile(),
+              ListTile(
+                leading: const Icon(Icons.pets_rounded),
+                title: const Text('About Pani'),
+                subtitle: const Text('داستان پانی مش'),
+                onTap: () => showAboutPaniDialog(context),
+              ),
+              ListTile(
+                leading: const Icon(Symbols.code_rounded),
+                title: const Text('Source code'),
+                subtitle: const Text(
+                  sourceCodeUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Symbols.open_in_new_rounded, size: 20),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  if (!await VpnChannel.openUrl(sourceCodeUrl)) {
+                    await Clipboard.setData(
+                      const ClipboardData(text: sourceCodeUrl),
+                    );
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('Link copied')),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Symbols.copyright_rounded),
+                title: const Text('Open Source License'),
+                subtitle: const Text('GNU GPL v3.0'),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LicensePageView()),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Secondary screen holding power-user, protocol-tuning, routing, VLESS, SSH,
+/// Serverless, and backup settings so the main Settings screen stays clean.
+class AdvancedSettingsPage extends StatelessWidget {
+  const AdvancedSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final p = state.profile;
+    final d = state.device;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Advanced')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
@@ -227,6 +407,87 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
 
+          const SectionHeader('MASQUE & WARP Tuning'),
+          SettingsCard(
+            children: [
+              if (p.masque.transport == 'h2')
+                const ChoicePref(
+                  'masque.tlsFingerprint',
+                  'MASQUE H2 Fingerprint',
+                  SettingsPage.fingerprints,
+                  icon: Symbols.fingerprint_rounded,
+                ),
+              ListTile(
+                leading: const Icon(Symbols.view_week_rounded),
+                title: const Text('MASQUE H2 TCP Fragments'),
+                subtitle: Text(_fragmentSummary(p.masque.fragments)),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const FragmentsPage(section: 'masque.'),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Symbols.graphic_eq_rounded),
+                title: const Text('MASQUE H3 UDP Obfuscation'),
+                subtitle: Text(
+                  '${p.masque.udpNoises.length} noise${p.masque.udpNoises.length == 1 ? '' : 's'}',
+                ),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const NoisesPage(section: 'masque.'),
+                  ),
+                ),
+              ),
+              const IntPref(
+                'masque.speedTestInterval',
+                'MASQUE speed test interval (s)',
+                icon: Symbols.timer_rounded,
+                help: 'Interval between ping attempts to automatically find the fastest server.',
+                min: 10,
+                max: 300,
+                suffix: ' s',
+              ),
+              const SwitchPref(
+                'warp.enableReservedBytes',
+                'WARP Reserved bytes',
+                icon: Symbols.memory_rounded,
+                subtitle: 'May help on some ISPs',
+              ),
+              ListTile(
+                leading: const Icon(Symbols.graphic_eq_rounded),
+                title: const Text('WARP UDP Obfuscation'),
+                subtitle: Text(
+                  '${p.udpNoises.length} noise${p.udpNoises.length == 1 ? '' : 's'}',
+                ),
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const NoisesPage())),
+              ),
+              const IntPref(
+                'warp.keepAlive',
+                'WARP Keep alive interval (s)',
+                icon: Symbols.timer_rounded,
+                help: 'Keep WARP connection alive. Set 0 to disable.',
+                min: 0,
+                max: 25,
+                suffix: ' s',
+              ),
+              const IntPref(
+                'warp.speedTestInterval',
+                'WARP speed test interval (s)',
+                icon: Symbols.timer_rounded,
+                help: 'Interval between ping attempts to automatically find the fastest server.',
+                min: 10,
+                max: 300,
+                suffix: ' s',
+              ),
+            ],
+          ),
+
           const SectionHeader('VLESS'),
           SettingsCard(
             children: [
@@ -240,7 +501,7 @@ class SettingsPage extends StatelessWidget {
               const ChoicePref(
                 'vless.tlsFingerprint',
                 'TLS Fingerprint',
-                fingerprints,
+                SettingsPage.fingerprints,
                 icon: Symbols.fingerprint_rounded,
               ),
               if (state.worker != null) const _CustomDomainTile(),
@@ -379,184 +640,6 @@ class SettingsPage extends StatelessWidget {
           const SizedBox(height: 16),
           SettingsCard(children: [const _CloudflareAccountsTile()]),
 
-          const SectionHeader('MASQUE'),
-          SettingsCard(
-            children: [
-              const _MasqueSniPref(),
-              const ChoicePref('masque.transport', 'Transport', {
-                'h2': 'H2 · TCP',
-                'h3': 'H3 · QUIC',
-              }, icon: Symbols.swap_horiz_rounded),
-              if (p.masque.transport == 'h2')
-                const ChoicePref(
-                  'masque.tlsFingerprint',
-                  'H2 Fingerprint',
-                  fingerprints,
-                  icon: Symbols.fingerprint_rounded,
-                ),
-              ListTile(
-                leading: const Icon(Symbols.view_week_rounded),
-                title: const Text('H2 TCP Fragments'),
-                subtitle: Text(_fragmentSummary(p.masque.fragments)),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const FragmentsPage(section: 'masque.'),
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Symbols.graphic_eq_rounded),
-                title: const Text('H3 UDP Obfuscation'),
-                subtitle: Text(
-                  '${p.masque.udpNoises.length} noise${p.masque.udpNoises.length == 1 ? '' : 's'}',
-                ),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const NoisesPage(section: 'masque.'),
-                  ),
-                ),
-              ),
-              const IntPref(
-                'masque.speedTestInterval',
-                'Speed test interval (s)',
-                icon: Symbols.timer_rounded,
-                help: 'Interval between ping attempts to automatically find the fastest server.',
-                min: 10,
-                max: 300,
-                suffix: ' s',
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(
-            children: [
-              const ListPref(
-                'masque.endpoints',
-                'Endpoints',
-                icon: Symbols.list_arrow_rounded,
-                hint: '162.159.198.1:443\n[2606:4700:103::1]:443',
-                help: 'Each endpoint in a new line. Include at least two IPv4 endpoints.',
-                itemValidator: validateEndpoint,
-                listValidator: validateIpv4Endpoints,
-              ),
-              ListTile(
-                leading: const Icon(Symbols.manage_search_rounded),
-                title: const Text('Scan endpoints'),
-                subtitle: const Text('Find fast IPs for MASQUE'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => CloudflareScannerPage(
-                      protocol: p.masque.transport == 'h3'
-                          ? ScanProtocol.masqueH3
-                          : ScanProtocol.masqueH2,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(children: [const _MasqueAccountTile()]),
-
-          const SectionHeader('WARP'),
-          SettingsCard(
-            children: [
-              const SwitchPref(
-                'warp.enableReservedBytes',
-                'Reserved bytes',
-                icon: Symbols.memory_rounded,
-                subtitle: 'May help on some ISPs',
-              ),
-              ListTile(
-                leading: const Icon(Symbols.graphic_eq_rounded),
-                title: const Text('UDP Obfuscation'),
-                subtitle: Text(
-                  '${p.udpNoises.length} noise${p.udpNoises.length == 1 ? '' : 's'}',
-                ),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const NoisesPage())),
-              ),
-              const IntPref(
-                'warp.keepAlive',
-                'Keep alive interval (s)',
-                icon: Symbols.timer_rounded,
-                help: 'Keep WARP connection alive. Set 0 to disable.',
-                min: 0,
-                max: 25,
-                suffix: ' s',
-              ),
-              const IntPref(
-                'warp.speedTestInterval',
-                'Speed test interval (s)',
-                icon: Symbols.timer_rounded,
-                help: 'Interval between ping attempts to automatically find the fastest server.',
-                min: 10,
-                max: 300,
-                suffix: ' s',
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(
-            children: [
-              const ListPref(
-                'warp.endpoints',
-                'Endpoints',
-                icon: Symbols.list_arrow_rounded,
-                hint: 'engage.cloudflareclient.com:2408\n162.159.192.1:2408\n[2606:4700:d0::a29f:c001]:2408',
-                help: 'Cloudflare Warp endpoints. Include at least two IPv4 endpoints.',
-                itemValidator: validateEndpoint,
-                listValidator: validateIpv4Endpoints,
-              ),
-              ListTile(
-                leading: const Icon(Symbols.manage_search_rounded),
-                title: const Text('Scan endpoints'),
-                subtitle: const Text('Find fast IPs for WARP'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const CloudflareScannerPage(
-                      protocol: ScanProtocol.warp,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(children: [const _WarpAccountTile()]),
-
-          const SectionHeader('Tor'),
-          SettingsCard(
-            children: [
-              ListTile(
-                leading: const Icon(Symbols.download_rounded),
-                title: const Text('Get bridges'),
-                subtitle: const Text('Fresh bridges from Tor'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TorBridgesPage()),
-                ),
-              ),
-              const ListPref(
-                'tor.bridges',
-                'Custom bridges',
-                icon: Symbols.list_arrow_rounded,
-                hint: 'webtunnel [2001:db8::1]:443 FINGERPRINT url=https://example.com/path ver=0.0.1',
-                help:
-                    'Used by the Tor Custom bridges mode. One bridge per line, as given by '
-                    'bridges.torproject.org or @GetBridgesBot (webtunnel, obfs4, snowflake).',
-                itemValidator: validateBridge,
-                commaSeparated: false,
-              ),
-            ],
-          ),
-
           const SectionHeader('SSH'),
           SettingsCard(
             children: [
@@ -579,10 +662,16 @@ class SettingsPage extends StatelessWidget {
           const SectionHeader('Serverless'),
           SettingsCard(
             children: [
+              const SwitchPref(
+                'device.showServerless',
+                'Show on home screen',
+                icon: Symbols.visibility_rounded,
+                subtitle: 'Include Serverless in connection modes',
+              ),
               ListTile(
                 leading: const Icon(Symbols.dns_rounded),
                 title: const Text('DNS servers'),
-                subtitle: Text('DNS mode'),
+                subtitle: const Text('DNS mode'),
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => const DnsPage())),
@@ -593,15 +682,10 @@ class SettingsPage extends StatelessWidget {
                 icon: Symbols.encrypted_rounded,
                 subtitle: 'DNS mode',
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(
-            children: [
               ListTile(
                 leading: const Icon(Symbols.view_week_rounded),
                 title: const Text('TCP Fragments'),
-                subtitle: Text('Packet mode'),
+                subtitle: const Text('Packet mode'),
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -612,7 +696,7 @@ class SettingsPage extends StatelessWidget {
               ListTile(
                 leading: const Icon(Symbols.graphic_eq_rounded),
                 title: const Text('UDP Obfuscation'),
-                subtitle: Text('Packet mode'),
+                subtitle: const Text('Packet mode'),
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -620,10 +704,9 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
               ),
+              const _MitmCaTile(),
             ],
           ),
-          const SizedBox(height: 16),
-          SettingsCard(children: [const _MitmCaTile()]),
 
           const SectionHeader('Routing'),
           const SettingsCard(
@@ -631,7 +714,7 @@ class SettingsPage extends StatelessWidget {
               ChoicePref(
                 'routing.domainStrategy',
                 'Strategy',
-                routingStrategy,
+                SettingsPage.routingStrategy,
                 icon: Symbols.discover_tune_rounded,
               ),
               _RulesTile(
@@ -669,54 +752,6 @@ class SettingsPage extends StatelessWidget {
               _ExportSettingsTile(download: false),
               _ImportSettingsTile(),
               _ExportSettingsTile(download: true),
-            ],
-          ),
-
-          const SectionHeader('Appearance'),
-          const SettingsCard(children: [_ThemeModeTile(), _ThemeColorTile()]),
-
-          const SectionHeader('About'),
-          SettingsCard(
-            children: [
-              const _VersionTile(),
-              const _UpdateTile(),
-            ListTile(
-              leading: const Icon(Icons.pets_rounded),
-              title: const Text('About Pani'),
-              subtitle: const Text('داستان پانی مش'),
-              onTap: () => showAboutPaniDialog(context),
-            ),
-              ListTile(
-                leading: const Icon(Symbols.code_rounded),
-                title: const Text('Source code'),
-                subtitle: const Text(
-                  sourceCodeUrl,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Symbols.open_in_new_rounded, size: 20),
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  if (!await VpnChannel.openUrl(sourceCodeUrl)) {
-                    await Clipboard.setData(
-                      const ClipboardData(text: sourceCodeUrl),
-                    );
-                    messenger.showSnackBar(
-                      const SnackBar(content: Text('Link copied')),
-                    );
-                  }
-                },
-              ),
-              ListTile(
-                leading: const Icon(Symbols.copyright_rounded),
-                title: const Text('Open Source License'),
-                subtitle: const Text('GNU GPL v3.0'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const LicensePageView()),
-                ),
-              ),
-             
             ],
           ),
         ],

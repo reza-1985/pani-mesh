@@ -1326,6 +1326,9 @@ class DeviceSettings {
   /// The setup wizard was finished (whatever it skipped).
   final bool setupDone;
 
+  /// Whether Serverless appears in the home screen protocol selector.
+  final bool showServerless;
+
   const DeviceSettings({
     this.appMode = AppMode.vpn,
     this.logLevel = 'warning',
@@ -1350,6 +1353,7 @@ class DeviceSettings {
     this.themeMode = 'dark',
     this.deployment = '',
     this.setupDone = false,
+    this.showServerless = false,
   });
 
   static DeviceSettings fromJson(Map<String, dynamic> j) {
@@ -1413,6 +1417,7 @@ class DeviceSettings {
       themeMode: _str(theme['mode'], d.themeMode),
       deployment: _str(j['deployment'], d.deployment),
       setupDone: _bool(j['setupDone'], d.setupDone),
+      showServerless: _bool(j['showServerless'], d.showServerless),
     );
   }
 
@@ -1445,6 +1450,7 @@ class DeviceSettings {
     'theme': {'color': themeColor, 'mode': themeMode},
     'deployment': deployment,
     'setupDone': setupDone,
+    'showServerless': showServerless,
   };
 
   Map<String, dynamic> toSparseJson() => {

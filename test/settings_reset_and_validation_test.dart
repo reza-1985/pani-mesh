@@ -156,13 +156,22 @@ void main() {
           child: const MaterialApp(home: SettingsPage()),
         ),
       );
+      if (scenario.path.startsWith('vless.')) {
+        await tester.scrollUntilVisible(
+          find.text('Advanced'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Advanced'));
+        await tester.pumpAndSettle();
+      }
       final pref = find.byWidgetPredicate(
         (w) => w is ListPref && w.path == scenario.path,
       );
       await tester.scrollUntilVisible(
         pref,
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find.byType(Scrollable).last,
       );
       await tester.ensureVisible(pref);
       await tester.pumpAndSettle();
