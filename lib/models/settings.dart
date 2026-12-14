@@ -815,39 +815,46 @@ class MasqueSettings {
 
   static bool isAuto(String sni) => sni == sniAuto;
 
-  /// Preset TLS server names (SNIs) for MASQUE: the upstream default first,
-  /// then the domains Reza collected. Auto-SNI tries them in this order.
+  /// Preset TLS server names (SNIs) for MASQUE, interleaved by domain family
+  /// so each parallel auto-SNI batch (5 at a time) spans diverse networks
+  /// instead of retrying Cloudflare or multiple ChatGPT subdomains back to back.
   static const sniPresets = <String>[
-    defaultSni,
+    // Batch 1
     'chatgpt.com',
+    'qaraati.ir',
+    'github.com',
+    'chess.com',
+    'elsevier.com',
+    // Batch 2
+    'grok.com',
+    'iranva.ir',
+    'speedtest.net',
+    'ilovepdf.com',
+    'hcaptcha.com',
+    // Batch 3
+    'tgju.org',
+    'yahoo.com',
+    'sciencedirect.com',
+    'npmjs.com',
+    'app.hubspot.com',
+    // Batch 4
+    'masterwow.ir',
+    'researchgate.net',
+    'hyundai.com',
+    'verizon.com',
+    'sourceforge.net',
+    // Batch 5
+    'scopus.com',
+    'tandfonline.com',
+    'speedtest.org',
+    'cloudflareinsights.com',
+    defaultSni,
+    // Batch 6
     'www.chatgpt.com',
     'chat.openai.com',
     'ws.chatgpt.com',
     'android.chat.openai.com',
     'tcr9i.chat.openai.com',
-    'chess.com',
-    'cloudflareinsights.com',
-    'grok.com',
-    'elsevier.com',
-    'qaraati.ir',
-    'iranva.ir',
-    'app.hubspot.com',
-    'masterwow.ir',
-    'ilovepdf.com',
-    'tgju.org',
-    'hcaptcha.com',
-    'github.com',
-    'sciencedirect.com',
-    'researchgate.net',
-    'hyundai.com',
-    'verizon.com',
-    'scopus.com',
-    'sourceforge.net',
-    'speedtest.net',
-    'npmjs.com',
-    'tandfonline.com',
-    'speedtest.org',
-    'yahoo.com',
   ];
 
   /// SNIs to try when connecting, in order: the last one that worked, then the

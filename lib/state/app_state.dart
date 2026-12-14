@@ -182,6 +182,7 @@ class AppState extends ChangeNotifier {
   StreamSubscription<VpnStateEvent>? _stateSub;
   Timer? _trafficTimer;
   Timer? _lanTimer;
+  Timer? _masqueRecoveryTimer;
 
   bool get isConnected => status == VpnStatus.connected;
   bool get isBusy =>
@@ -391,6 +392,7 @@ class AppState extends ChangeNotifier {
     _stateSub?.cancel();
     _trafficTimer?.cancel();
     _lanTimer?.cancel();
+    _masqueRecoveryTimer?.cancel();
     super.dispose();
   }
 
@@ -540,7 +542,9 @@ class AppState extends ChangeNotifier {
     status = event.status;
     error = event.error;
     connectedAt = event.connectedAt;
-    exitDetail = event.detail;
+    exitDetail = (_autoSniRunning && _autoSniDetail != null)
+        ? _autoSniDetail
+        : event.detail;
     if (error != null && error!.contains(_sshKeyChanged) && profile.ssh.hostKey.isNotEmpty) {
       // The server presented another key (rebuilt or replaced): forget the old one, so the next
       // connection trusts the new key.
@@ -548,6 +552,8 @@ class AppState extends ChangeNotifier {
       error = "The SSH server's key changed. Connect again to trust the new key.";
     }
     if (status == VpnStatus.connected) {
+      _masqueRecoveryTimer?.cancel();
+      _masqueRecoveryTimer = null;
       _startTrafficTimer();
       if (!wasConnected && !sameSession) {
         needsReconnect = false;
@@ -561,9 +567,22 @@ class AppState extends ChangeNotifier {
       _trafficTimer?.cancel();
       upSpeed = downSpeed = 0;
       if (status == VpnStatus.disconnected) {
+        _masqueRecoveryTimer?.cancel();
+        _masqueRecoveryTimer = null;
         pingMs = null;
         needsReconnect = false;
         unawaited(refreshMyIps()); // Fetch local ISP IP when disconnected
+      } else if (status == VpnStatus.connecting &&
+          connectedAt != null &&
+          event.detail == 'Failed · Retrying…' &&
+          mode == ConnectionMode.masque &&
+          profile.masque.autoSni &&
+          !_autoSniRunning &&
+          !_autoSniCancelled) {
+        // Active MASQUE session lost connectivity (e.g. Wi-Fi <-> Mobile switch
+        // where the old SNI is blocked on the new ISP). Give transient handoffs
+        // a brief grace window, then automatically search for a working SNI.
+        _scheduleMasqueRecovery();
       }
     }
     notifyListeners();
@@ -609,7 +628,7 @@ class AppState extends ChangeNotifier {
       status == VpnStatus.disconnected ? connect() : disconnect();
 
   Future<void> connect() async {
-    if (isBusy) return;
+    if (isBusy || _autoSniRunning) return;
     error = null;
     status = VpnStatus.connecting;
     notifyListeners();
@@ -665,57 +684,160 @@ class AppState extends ChangeNotifier {
   /// moving on to the next candidate.
   bool _autoSniCancelled = false;
 
-  /// MASQUE with auto-SNI: tries the SNIs in order until one connects. The
-  /// winner is remembered (tried first next time) and written into the
-  /// settings, so the settings page always shows the SNI that actually
-  /// connected. A bad SNI never reports connected (the native side verifies
-  /// the tunnel first), so a timed-out attempt means "try the next one".
-  Future<void> _connectMasqueWithAutoSni() async {
+  /// True while [_connectMasqueWithAutoSni] is actively probing/connecting.
+  bool _autoSniRunning = false;
+
+  /// Status line shown in the UI during auto-SNI probing, preserved across
+  /// native state events while [_autoSniRunning] is true.
+  String? _autoSniDetail;
+
+  void _setAutoSniDetail(String? text) {
+    _autoSniDetail = text;
+    exitDetail = text;
+    notifyListeners();
+  }
+
+  void _scheduleMasqueRecovery() {
+    if (_masqueRecoveryTimer != null) return;
+    _masqueRecoveryTimer = Timer(const Duration(seconds: 3), () {
+      _masqueRecoveryTimer = null;
+      if (status == VpnStatus.connecting &&
+          connectedAt != null &&
+          mode == ConnectionMode.masque &&
+          profile.masque.autoSni &&
+          !_autoSniRunning &&
+          !_autoSniCancelled) {
+        unawaited(_recoverMasqueOnNetworkChange());
+      }
+    });
+  }
+
+  /// Automatically recovers a live MASQUE session that stopped passing traffic
+  /// after a network switch (e.g. Wi-Fi <-> cellular) by probing for a working
+  /// SNI on the new network and reconnecting.
+  Future<void> _recoverMasqueOnNetworkChange() async {
+    if (_autoSniRunning) return;
+    _autoSniRunning = true;
     _autoSniCancelled = false;
+    final failedSni = MasqueSettings.isAuto(profile.masque.sni)
+        ? profile.masque.lastWorkingSni
+        : profile.masque.sni;
+    try {
+      _setAutoSniDetail('Network changed · Finding SNI…');
+      await VpnChannel.stop();
+      await _waitForStatus(VpnStatus.disconnected, const Duration(seconds: 5));
+      if (_autoSniCancelled) return;
+      status = VpnStatus.connecting;
+      notifyListeners();
+      await _runMasqueAutoSni(skipSni: failedSni);
+    } catch (e) {
+      status = VpnStatus.disconnected;
+      error = e is StateError ? e.message : '$e';
+      exitDetail = null;
+      notifyListeners();
+    } finally {
+      _autoSniRunning = false;
+      _autoSniDetail = null;
+    }
+  }
+
+  /// MASQUE with auto-SNI: probes candidate SNIs in parallel batches through a
+  /// temporary headless Xray instance (no TUN flicker) across all 30 presets,
+  /// then starts the VPN once with the first SNI that passes a real HTTP 204
+  /// check.
+  Future<void> _connectMasqueWithAutoSni() async {
+    if (_autoSniRunning) return;
+    _autoSniRunning = true;
+    _autoSniCancelled = false;
+    try {
+      await _runMasqueAutoSni();
+    } finally {
+      _autoSniRunning = false;
+      _autoSniDetail = null;
+    }
+  }
+
+  Future<void> _runMasqueAutoSni({String? skipSni}) async {
     final masque = profile.masque;
+    final isAuto = MasqueSettings.isAuto(masque.sni);
+    // Respect explicit user choice first; on Auto, prioritize lastWorkingSni.
     final candidates = MasqueSettings.sniCandidates(
-      first: masque.lastWorkingSni,
-      // "Auto" means: no selected SNI, just the last working one + presets.
-      current: MasqueSettings.isAuto(masque.sni) ? null : masque.sni,
+      first: isAuto ? masque.lastWorkingSni : masque.sni,
+      current: isAuto ? null : masque.lastWorkingSni,
     );
-    const maxAttempts = 6;
-    const perAttempt = Duration(seconds: 12);
-    final attempts = candidates.length > maxAttempts
-        ? maxAttempts
-        : candidates.length;
+    if (skipSni != null && skipSni.isNotEmpty && candidates.remove(skipSni)) {
+      candidates.add(skipSni);
+    }
+    if (candidates.isEmpty) {
+      status = VpnStatus.disconnected;
+      error = 'No MASQUE SNI candidates configured';
+      exitDetail = null;
+      notifyListeners();
+      return;
+    }
+
+    final probeOutbounds = builder.masqueProbeOutbounds(maxEndpoints: 2);
+    const probeTimeoutMs = 6000;
+    const connectTimeout = Duration(seconds: 6);
+    final total = candidates.length;
+
     String? lastError;
-    for (var i = 0; i < attempts; i++) {
+    for (var i = 0; i < total; i++) {
       if (_autoSniCancelled) return;
       final sni = candidates[i];
-      exitDetail = 'Trying SNI $sni… (${i + 1}/$attempts)';
-      notifyListeners();
+      _setAutoSniDetail('SNI ${i + 1}/$total · $sni');
+
+      final ({bool ok, String? sni, int? latencyMs, bool cancelled, String? error})
+      probe;
       try {
-        await _start(masqueSni: sni);
+        probe = await VpnChannel.probeMasqueSni(
+          outbounds: probeOutbounds,
+          snis: [sni],
+          probeUrl: XrayConfigBuilder.probeUrl,
+          timeoutMs: probeTimeoutMs,
+        );
       } catch (e) {
         lastError = e is StateError ? e.message : '$e';
         continue;
       }
-      if (await _waitForConnect(perAttempt)) {
-        // Connected: remember the winner and show it in settings (quietly,
-        // like the SSH host key).
-        _storeWinningSni(sni);
+
+      if (_autoSniCancelled || probe.cancelled) return;
+      if (!probe.ok || probe.sni == null || probe.sni!.isEmpty) {
+        if (probe.error != null && probe.error!.isNotEmpty) {
+          lastError = probe.error;
+        }
+        continue;
+      }
+
+      final winner = probe.sni!;
+      _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
+      try {
+        await _start(masqueSni: winner);
+      } catch (e) {
+        lastError = e is StateError ? e.message : '$e';
+        continue;
+      }
+
+      if (await _waitForConnect(connectTimeout)) {
+        _storeWinningSni(winner);
+        _autoSniDetail = null;
+        exitDetail = null;
+        notifyListeners();
         return;
       }
       if (_autoSniCancelled) return;
       lastError = error ?? 'Connection failed';
-      // Still connecting (the core retries a bad SNI internally): stop before
-      // the next try.
       if (status != VpnStatus.disconnected) {
         await VpnChannel.stop();
         await _waitForStatus(VpnStatus.disconnected, const Duration(seconds: 5));
       }
       if (_autoSniCancelled) return;
-      // The stop above reports "disconnected"; the next attempt starts from
-      // "connecting" again.
       status = VpnStatus.connecting;
     }
+
     status = VpnStatus.disconnected;
     error = lastError ?? 'Could not connect with any SNI';
+    _autoSniDetail = null;
     exitDetail = null;
     notifyListeners();
   }
@@ -758,12 +880,25 @@ class AppState extends ChangeNotifier {
     _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
   }
 
-  Future<void> disconnect() {
+  Future<void> disconnect() async {
     _autoSniCancelled = true;
-    return VpnChannel.stop();
+    _masqueRecoveryTimer?.cancel();
+    _masqueRecoveryTimer = null;
+    if (_autoSniRunning) {
+      await VpnChannel.cancelSniProbe();
+      if (status == VpnStatus.connecting) {
+        status = VpnStatus.disconnected;
+        _autoSniDetail = null;
+        exitDetail = null;
+        notifyListeners();
+      }
+    }
+    await VpnChannel.stop();
   }
 
   Future<void> reconnect() async {
+    _masqueRecoveryTimer?.cancel();
+    _masqueRecoveryTimer = null;
     if (status == VpnStatus.disconnected) return connect();
     // Starting again replaces the running session in the service.
     needsReconnect = false;
@@ -772,6 +907,14 @@ class AppState extends ChangeNotifier {
       error = 'VPN permission denied';
       notifyListeners();
       return;
+    }
+    if (mode == ConnectionMode.masque && profile.masque.autoSni) {
+      _autoSniCancelled = true;
+      if (_autoSniRunning) await VpnChannel.cancelSniProbe();
+      await VpnChannel.stop();
+      await _waitForStatus(VpnStatus.disconnected, const Duration(seconds: 5));
+      status = VpnStatus.disconnected;
+      return connect();
     }
     try {
       await _start();

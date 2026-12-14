@@ -3,6 +3,7 @@ import 'dart:math';
 import '../../models/settings.dart';
 import 'builds/build.dart';
 import 'builds/constants.dart' as c;
+import 'builds/masque.dart' as masque_build;
 import 'builds/scanner.dart' as scanner;
 import 'context.dart';
 import 'models.dart';
@@ -81,6 +82,40 @@ class XrayConfigBuilder {
     ),
     variant,
   );
+
+  /// Builds up to [maxEndpoints] MASQUE outbound templates (without sockopt)
+  /// for parallel SNI probing, using the current transport, obfuscation variant,
+  /// fingerprint, and account credentials.
+  List<Map<String, dynamic>> masqueProbeOutbounds({int maxEndpoints = 2}) {
+    final ctx = _context(ConnectionMode.masque);
+    final account = ctx.masque.account;
+    if (account == null) {
+      throw StateError(
+        'No MASQUE account yet. Register it in Settings → MASQUE.',
+      );
+    }
+    final endpoints = masque_build.masqueEndpoints(ctx).take(maxEndpoints);
+    final h3 = ctx.masque.transport == 'h3';
+    final obfuscation = masqueVariantOf(device) == MasqueVariant.obfuscated;
+    final out = <Map<String, dynamic>>[];
+    for (final ep in endpoints) {
+      final json = masque_build
+          .masqueOutboundFor(
+            ctx,
+            account,
+            ep,
+            h3: h3,
+            fragment: obfuscation && !h3,
+            noise: obfuscation && h3,
+            tag: 'sni-probe',
+          )
+          .toJson();
+      final stream = json['streamSettings'];
+      if (stream is Map<String, dynamic>) stream.remove('sockopt');
+      out.add(json);
+    }
+    return out;
+  }
 
   /// The scanner VLESS outbound uses the same domain as Best Ping.
   String scannerDomain({required bool masque}) =>
