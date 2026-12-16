@@ -27,11 +27,12 @@ type sniProbeRequest struct {
 }
 
 type sniProbeResponse struct {
-	OK        bool   `json:"ok"`
-	SNI       string `json:"sni,omitempty"`
-	LatencyMs int64  `json:"latencyMs,omitempty"`
-	Cancelled bool   `json:"cancelled,omitempty"`
-	Error     string `json:"error,omitempty"`
+	OK            bool   `json:"ok"`
+	SNI           string `json:"sni,omitempty"`
+	OutboundIndex int    `json:"outboundIndex,omitempty"`
+	LatencyMs     int64  `json:"latencyMs,omitempty"`
+	Cancelled     bool   `json:"cancelled,omitempty"`
+	Error         string `json:"error,omitempty"`
 }
 
 var sniProbeControl struct {
@@ -105,8 +106,9 @@ func ProbeMasqueSNIJSON(reqJSON string) string {
 	defer releaseCore()
 
 	type probeTarget struct {
-		tag string
-		sni string
+		tag           string
+		sni           string
+		outboundIndex int
 	}
 	outbounds := make([]map[string]any, 0, len(req.SNIs)*len(req.Outbounds))
 	targets := make([]probeTarget, 0, len(req.SNIs)*len(req.Outbounds))
@@ -122,7 +124,7 @@ func ProbeMasqueSNIJSON(reqJSON string) string {
 				return encodeSNIProbeResponse(sniProbeResponse{Error: fmt.Sprintf("build outbound: %v", err)})
 			}
 			outbounds = append(outbounds, ob)
-			targets = append(targets, probeTarget{tag: tag, sni: sni})
+			targets = append(targets, probeTarget{tag: tag, sni: sni, outboundIndex: j})
 		}
 	}
 	if len(targets) == 0 {
@@ -188,8 +190,9 @@ func ProbeMasqueSNIJSON(reqJSON string) string {
 	defer batchCancel()
 
 	type probeWin struct {
-		sni       string
-		latencyMs int64
+		sni           string
+		outboundIndex int
+		latencyMs     int64
 	}
 	winCh := make(chan probeWin, 1)
 
@@ -247,7 +250,7 @@ func ProbeMasqueSNIJSON(reqJSON string) string {
 				return
 			}
 			select {
-			case winCh <- probeWin{sni: t.sni, latencyMs: time.Since(start).Milliseconds()}:
+			case winCh <- probeWin{sni: t.sni, outboundIndex: t.outboundIndex, latencyMs: time.Since(start).Milliseconds()}:
 				batchCancel()
 			default:
 			}
@@ -288,9 +291,10 @@ func ProbeMasqueSNIJSON(reqJSON string) string {
 
 	if winner != nil {
 		return encodeSNIProbeResponse(sniProbeResponse{
-			OK:        true,
-			SNI:       winner.sni,
-			LatencyMs: winner.latencyMs,
+			OK:            true,
+			SNI:           winner.sni,
+			OutboundIndex: winner.outboundIndex,
+			LatencyMs:     winner.latencyMs,
 		})
 	}
 	if cancelled.Load() {

@@ -793,7 +793,8 @@ class AppState extends ChangeNotifier {
       return;
     }
 
-    final probeOutbounds = builder.masqueProbeOutbounds(maxEndpoints: 2);
+    final probeCandidates = builder.masqueAutoProbeCandidates(maxPerMode: 2);
+    final probeOutbounds = [for (final c in probeCandidates) c.outbound];
     const probeTimeoutMs = 6000;
     const connectTimeout = Duration(seconds: 6);
     final total = candidates.length;
@@ -804,7 +805,14 @@ class AppState extends ChangeNotifier {
       final sni = candidates[i];
       _setAutoSniDetail('SNI ${i + 1}/$total · $sni');
 
-      final ({bool ok, String? sni, int? latencyMs, bool cancelled, String? error})
+      final ({
+        bool ok,
+        String? sni,
+        int? outboundIndex,
+        int? latencyMs,
+        bool cancelled,
+        String? error,
+      })
       probe;
       try {
         probe = await VpnChannel.probeMasqueSni(
@@ -827,6 +835,13 @@ class AppState extends ChangeNotifier {
       }
 
       final winner = probe.sni!;
+      final idx = probe.outboundIndex ?? 0;
+      if (idx >= 0 && idx < probeCandidates.length) {
+        _storeWinningMasqueMode(
+          probeCandidates[idx].transport,
+          probeCandidates[idx].variant,
+        );
+      }
       _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
       try {
         await _start(masqueSni: winner);
@@ -877,6 +892,21 @@ class AppState extends ChangeNotifier {
     final stopAt = DateTime.now().add(timeout);
     while (status != wanted && DateTime.now().isBefore(stopAt)) {
       await Future.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
+  /// Quietly stores the winning MASQUE transport (`h2`/`h3`) and variant
+  /// (`normal`/`obfuscated`) from Auto-SNI without flagging `needsReconnect`.
+  void _storeWinningMasqueMode(String transport, MasqueVariant variant) {
+    if (transport != profile.masque.transport) {
+      _stored = _stored.updated('masque.transport', transport);
+      _profile = null;
+      _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
+    }
+    if (variant.name != device.masqueVariant) {
+      device = device.updated('connection.masqueVariant', variant.name);
+      _profile = null;
+      _prefs.setString(_kDevice, jsonEncode(device.toSparseJson()));
     }
   }
 

@@ -2043,7 +2043,7 @@ void main() {
       expect(noise, [
         {
           'type': 'exp',
-          'packet': '<b 0x123401000001000000000000076578616d706c6503636f6d0000010001>',
+          'packet': '<b 0x000100002112a442><r 12>',
           'delay': '0',
         },
         for (var i = 0; i < 4; i++)

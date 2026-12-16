@@ -425,6 +425,10 @@ void main() {
         '162.159.198.2:8443',
         '[2606:4700:103::2]:443',
         '[2606:4700:103::2]:8443',
+        '162.159.198.2:1701',
+        '162.159.198.2:4500',
+        '162.159.198.1:1701',
+        '162.159.198.1:4500',
       ],
     );
   });
@@ -445,12 +449,13 @@ void main() {
     }
   });
 
-  test('SNI presets: 30 unique domains, diverse first batch, Cloudflare not first', () {
+  test('SNI presets: 31 unique domains, diverse first batch, Cloudflare not first', () {
     final presets = MasqueSettings.sniPresets;
-    expect(presets.length, 30);
+    expect(presets.length, 31);
     expect(presets.toSet().length, presets.length);
     expect(presets.first, isNot(MasqueSettings.defaultSni));
     expect(presets, contains(MasqueSettings.defaultSni));
+    expect(presets, contains('www.chess.com'));
     // First parallel batch of 5 spans distinct families (no Cloudflare, at most 1 ChatGPT).
     final firstBatch = presets.take(5).toList();
     expect(firstBatch, isNot(contains(MasqueSettings.defaultSni)));
@@ -608,6 +613,31 @@ void main() {
     expect(stream, isNot(contains('sockopt')));
     expect(stream['finalmask'], isNotNull);
     expect((stream['tlsSettings'] as Map)['alpn'], ['h2']);
+  });
+
+  test('masqueAutoProbeCandidates includes both H3+STUN and H2 modes', () {
+    final builder = XrayConfigBuilder(
+      Profile.fromJson(masque({
+        'endpoints': ['162.159.198.2:443', '162.159.198.2:8443'],
+      })),
+      const DeviceSettings(),
+    );
+    final candidates = builder.masqueAutoProbeCandidates(maxPerMode: 2);
+    expect(
+      candidates.where((c) => c.transport == 'h3' && c.variant == MasqueVariant.obfuscated),
+      hasLength(2),
+    );
+    expect(
+      candidates.where((c) => c.transport == 'h2' && c.variant == MasqueVariant.normal),
+      hasLength(2),
+    );
+    expect(
+      candidates.where((c) => c.transport == 'h2' && c.variant == MasqueVariant.obfuscated),
+      hasLength(2),
+    );
+    final h3First = candidates.firstWhere((c) => c.transport == 'h3');
+    expect(h3First.outbound['settings']['port'], 1701);
+    expect(h3First.outbound['streamSettings']['finalmask']['udp'], isNotNull);
   });
 
   test('auto-SNI settings round-trip through JSON', () {

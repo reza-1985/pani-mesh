@@ -820,10 +820,10 @@ class MasqueSettings {
   /// instead of retrying Cloudflare or multiple ChatGPT subdomains back to back.
   static const sniPresets = <String>[
     // Batch 1
+    'www.chess.com',
     'chatgpt.com',
     'qaraati.ir',
     'github.com',
-    'chess.com',
     'elsevier.com',
     // Batch 2
     'grok.com',
@@ -850,6 +850,7 @@ class MasqueSettings {
     'cloudflareinsights.com',
     defaultSni,
     // Batch 6
+    'chess.com',
     'www.chatgpt.com',
     'chat.openai.com',
     'ws.chatgpt.com',
@@ -1069,10 +1070,10 @@ class Profile {
   final RoutingSettings routing;
 
   static const defaultUdpNoises = [
+    // STUN Binding request so networks that drop unknown UDP let H3/WARP pass like a call.
     UdpNoise(
       type: NoiseType.exp,
-      packet:
-          '<b 0x123401000001000000000000076578616d706c6503636f6d0000010001>',
+      packet: '<b 0x000100002112a442><r 12>',
       count: 1,
       delay: Range(0, 0),
     ),

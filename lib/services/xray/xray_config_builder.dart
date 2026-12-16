@@ -117,6 +117,91 @@ class XrayConfigBuilder {
     return out;
   }
 
+  /// Builds parallel MASQUE probe candidates covering BOTH the new H3 + STUN
+  /// obfuscation path (`:1701` / `:4500`) and the standard H2 paths, so Auto-SNI
+  /// automatically picks whichever transport + SNI connects on the active ISP.
+  List<
+    ({
+      Map<String, dynamic> outbound,
+      String transport,
+      MasqueVariant variant,
+    })
+  >
+  masqueAutoProbeCandidates({int maxPerMode = 2}) {
+    final ctx = _context(ConnectionMode.masque);
+    final account = ctx.masque.account;
+    if (account == null) {
+      throw StateError(
+        'No MASQUE account yet. Register it in Settings → MASQUE.',
+      );
+    }
+    final allEndpoints = ctx.masque.endpoints.where(ctx.allowedAddress).toList();
+    if (allEndpoints.isEmpty) {
+      throw StateError(
+        ctx.masque.endpoints.isEmpty
+            ? 'Add at least one MASQUE endpoint in settings.'
+            : 'All MASQUE endpoints are IPv6: enable IPv6 or add an IPv4 endpoint.',
+      );
+    }
+
+    final h3Endpoints = <String>[
+      ...allEndpoints.where((e) => e.endsWith(':1701') || e.endsWith(':4500')),
+      ...masque_build.defaultH3MasqueEndpoints,
+    ].toSet().take(maxPerMode).toList();
+
+    final h2Endpoints = allEndpoints
+        .where((e) => !e.endsWith(':1701') && !e.endsWith(':4500'))
+        .take(maxPerMode)
+        .toList();
+    if (h2Endpoints.isEmpty) {
+      h2Endpoints.addAll(allEndpoints.take(maxPerMode));
+    }
+
+    final out =
+        <
+          ({
+            Map<String, dynamic> outbound,
+            String transport,
+            MasqueVariant variant,
+          })
+        >[];
+    final seen = <String>{};
+
+    void addMode(
+      String transport,
+      MasqueVariant variant,
+      List<String> endpoints,
+    ) {
+      final h3 = transport == 'h3';
+      final obfuscated = variant == MasqueVariant.obfuscated;
+      for (final ep in endpoints) {
+        final key = '$transport|${variant.name}|$ep';
+        if (!seen.add(key)) continue;
+        final json = masque_build
+            .masqueOutboundFor(
+              ctx,
+              account,
+              ep,
+              h3: h3,
+              fragment: obfuscated && !h3,
+              noise: obfuscated && h3,
+              tag: 'sni-probe',
+            )
+            .toJson();
+        final stream = json['streamSettings'];
+        if (stream is Map<String, dynamic>) stream.remove('sockopt');
+        out.add((outbound: json, transport: transport, variant: variant));
+      }
+    }
+
+    // Race H3 + STUN obfuscation alongside H2 (both normal and fragment)
+    // so whichever method passes the ISP's firewall wins automatically.
+    addMode('h3', MasqueVariant.obfuscated, h3Endpoints);
+    addMode('h2', MasqueVariant.normal, h2Endpoints);
+    addMode('h2', MasqueVariant.obfuscated, h2Endpoints);
+    return out;
+  }
+
   /// The scanner VLESS outbound uses the same domain as Best Ping.
   String scannerDomain({required bool masque}) =>
       scanner.scannerDomain(_context(ConnectionMode.worker), masque: masque);

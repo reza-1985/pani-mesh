@@ -129,6 +129,7 @@ class VpnChannel {
     ({
       bool ok,
       String? sni,
+      int? outboundIndex,
       int? latencyMs,
       bool cancelled,
       String? error,
@@ -156,6 +157,7 @@ class VpnChannel {
       return (
         ok: false,
         sni: null,
+        outboundIndex: null,
         latencyMs: null,
         cancelled: false,
         error: 'SNI probe returned no result',
@@ -164,9 +166,11 @@ class VpnChannel {
     final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
     final ok = map['ok'] == true;
     final latency = map['latencyMs'];
+    final idx = map['outboundIndex'];
     return (
       ok: ok,
       sni: map['sni'] as String?,
+      outboundIndex: idx is num ? idx.toInt() : null,
       latencyMs: latency is num ? latency.toInt() : null,
       cancelled: map['cancelled'] == true,
       error: map['error'] as String?,
