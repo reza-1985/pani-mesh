@@ -8,10 +8,6 @@ import 'assemble.dart';
 import 'chain.dart';
 import 'masks.dart';
 
-/// Default H3 STUN-friendly MASQUE endpoints appended when H3 is active and
-/// the saved endpoint list only contains standard TCP/H2 ports.
-const defaultH3MasqueEndpoints = ['162.159.198.1:1701', '162.159.198.1:4500'];
-
 /// MASQUE's endpoints (IPv6 ones dropped with IPv6 off), as WARP's.
 List<String> masqueEndpoints(XrayContext ctx) {
   final endpoints = ctx.masque.endpoints.where(ctx.allowedAddress).toList();
@@ -21,17 +17,6 @@ List<String> masqueEndpoints(XrayContext ctx) {
           ? 'Add at least one MASQUE endpoint in settings.'
           : 'All MASQUE endpoints are IPv6: enable IPv6 or add an IPv4 endpoint.',
     );
-  }
-  if (ctx.masque.transport == 'h3') {
-    final hasH3Port = endpoints.any((e) {
-      final p = endpointPort(e);
-      return p == 1701 || p == 4500;
-    });
-    if (!hasH3Port) {
-      for (final ep in defaultH3MasqueEndpoints) {
-        if (!endpoints.contains(ep)) endpoints.add(ep);
-      }
-    }
   }
   return endpoints;
 }

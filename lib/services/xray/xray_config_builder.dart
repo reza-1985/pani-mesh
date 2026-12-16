@@ -135,27 +135,10 @@ class XrayConfigBuilder {
         'No MASQUE account yet. Register it in Settings → MASQUE.',
       );
     }
-    final allEndpoints = ctx.masque.endpoints.where(ctx.allowedAddress).toList();
-    if (allEndpoints.isEmpty) {
-      throw StateError(
-        ctx.masque.endpoints.isEmpty
-            ? 'Add at least one MASQUE endpoint in settings.'
-            : 'All MASQUE endpoints are IPv6: enable IPv6 or add an IPv4 endpoint.',
-      );
-    }
-
-    final h3Endpoints = <String>[
-      ...allEndpoints.where((e) => e.endsWith(':1701') || e.endsWith(':4500')),
-      ...masque_build.defaultH3MasqueEndpoints,
-    ].toSet().take(maxPerMode).toList();
-
-    final h2Endpoints = allEndpoints
-        .where((e) => !e.endsWith(':1701') && !e.endsWith(':4500'))
+    final endpoints = masque_build
+        .masqueEndpoints(ctx)
         .take(maxPerMode)
         .toList();
-    if (h2Endpoints.isEmpty) {
-      h2Endpoints.addAll(allEndpoints.take(maxPerMode));
-    }
 
     final out =
         <
@@ -167,11 +150,7 @@ class XrayConfigBuilder {
         >[];
     final seen = <String>{};
 
-    void addMode(
-      String transport,
-      MasqueVariant variant,
-      List<String> endpoints,
-    ) {
+    void addMode(String transport, MasqueVariant variant) {
       final h3 = transport == 'h3';
       final obfuscated = variant == MasqueVariant.obfuscated;
       for (final ep in endpoints) {
@@ -195,10 +174,10 @@ class XrayConfigBuilder {
     }
 
     // Race H3 + STUN obfuscation alongside H2 (both normal and fragment)
-    // so whichever method passes the ISP's firewall wins automatically.
-    addMode('h3', MasqueVariant.obfuscated, h3Endpoints);
-    addMode('h2', MasqueVariant.normal, h2Endpoints);
-    addMode('h2', MasqueVariant.obfuscated, h2Endpoints);
+    // on the user's own endpoints so whichever passes the ISP wins automatically.
+    addMode('h3', MasqueVariant.obfuscated);
+    addMode('h2', MasqueVariant.normal);
+    addMode('h2', MasqueVariant.obfuscated);
     return out;
   }
 

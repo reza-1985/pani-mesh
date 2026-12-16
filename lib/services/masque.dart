@@ -151,21 +151,9 @@ class MasqueRegistrar {
       return s.substring(0, s.lastIndexOf(':'));
     }
 
-    final v4 = address(endpoint['v4']);
-    final v6 = address(endpoint['v6']);
-    final out = <String>[
-      for (final ip in [v4, v6].nonNulls)
+    return [
+      for (final ip in [address(endpoint['v4']), address(endpoint['v6'])].nonNulls)
         for (final port in ports) '$ip:$port',
     ];
-    // Include H3/STUN-friendly MASQUE ports (1701, 4500) on IPv4 endpoints.
-    for (final ep in [
-      if (v4 != null) '$v4:1701',
-      if (v4 != null) '$v4:4500',
-      '162.159.198.1:1701',
-      '162.159.198.1:4500',
-    ]) {
-      if (!out.contains(ep)) out.add(ep);
-    }
-    return out;
   }
 }

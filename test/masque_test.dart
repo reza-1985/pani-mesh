@@ -425,10 +425,6 @@ void main() {
         '162.159.198.2:8443',
         '[2606:4700:103::2]:443',
         '[2606:4700:103::2]:8443',
-        '162.159.198.2:1701',
-        '162.159.198.2:4500',
-        '162.159.198.1:1701',
-        '162.159.198.1:4500',
       ],
     );
   });
@@ -636,7 +632,7 @@ void main() {
       hasLength(2),
     );
     final h3First = candidates.firstWhere((c) => c.transport == 'h3');
-    expect(h3First.outbound['settings']['port'], 1701);
+    expect(h3First.outbound['settings']['port'], 443);
     expect(h3First.outbound['streamSettings']['finalmask']['udp'], isNotNull);
   });
 
