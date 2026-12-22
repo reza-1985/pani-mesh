@@ -104,21 +104,21 @@ class BurstObservatory {
 class PingConfig {
   const PingConfig({
     required this.destination,
-    required this.connectivity,
+    this.connectivity,
     required this.interval,
     required this.sampling,
     this.timeout = '5s',
   });
 
   final String destination;
-  final String connectivity;
+  final String? connectivity;
   final String interval;
   final int sampling;
   final String timeout;
 
   Map<String, dynamic> toJson() => {
     'destination': destination,
-    'connectivity': connectivity,
+    if (connectivity != null) 'connectivity': connectivity,
     'interval': interval,
     'sampling': sampling,
     'timeout': timeout,

@@ -54,6 +54,7 @@ class XrayConfigBuilder {
     ExitNode exit = ExitNode.worker,
     bool exitType = false,
     String? masqueSni,
+    String? masqueEndpoint,
   }) => XrayContext(
     profile: profile,
     device: device,
@@ -67,21 +68,25 @@ class XrayConfigBuilder {
     exit: exit,
     exitType: exitType,
     masqueSni: masqueSni,
+    masqueEndpoint: masqueEndpoint,
   );
 
   /// Serverless, SSH SOCKS, or a Best Ping balancer over every worker address/port (or WARP
   /// endpoint). [variant] picks Worker's and WARP's config. [masqueSni] overrides the MASQUE
-  /// outbound's TLS server name for one build (auto-SNI attempts).
+  /// outbound's TLS server name for one build (auto-SNI attempts). [masqueEndpoint] pins the
+  /// build to the winning `host:port` returned by `probeMasqueSni`.
   Future<XrayBuild> build(
     ConnectionMode mode, {
     ConnectionVariant variant = ConnectionVariant.normal,
     String? masqueSni,
+    String? masqueEndpoint,
   }) => buildConnection(
     _context(
       mode,
       exit: exitFor(mode, device, profile.chains),
       exitType: mode == ConnectionMode.psiphon || mode == ConnectionMode.tor,
       masqueSni: masqueSni,
+      masqueEndpoint: masqueEndpoint,
     ),
     variant,
   );
@@ -128,6 +133,7 @@ class XrayConfigBuilder {
       Map<String, dynamic> outbound,
       String transport,
       MasqueVariant variant,
+      String endpoint,
     })
   >
   masqueAutoProbeCandidates({int maxPerMode = 2}) {
@@ -149,6 +155,7 @@ class XrayConfigBuilder {
             Map<String, dynamic> outbound,
             String transport,
             MasqueVariant variant,
+            String endpoint,
           })
         >[];
     final seen = <String>{};
@@ -172,7 +179,12 @@ class XrayConfigBuilder {
             .toJson();
         final stream = json['streamSettings'];
         if (stream is Map<String, dynamic>) stream.remove('sockopt');
-        out.add((outbound: json, transport: transport, variant: variant));
+        out.add((
+          outbound: json,
+          transport: transport,
+          variant: variant,
+          endpoint: ep,
+        ));
       }
     }
 

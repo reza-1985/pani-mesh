@@ -360,8 +360,13 @@ class AppState extends ChangeNotifier {
   /// Builds the config used for both display and connection startup.
   /// [masqueSni] overrides the MASQUE outbound's TLS server name for one
   /// build (auto-SNI attempts).
-  Future<XrayBuild> buildConfig({String? masqueSni}) =>
-      builder.build(mode, variant: variant, masqueSni: masqueSni);
+  Future<XrayBuild> buildConfig({String? masqueSni, String? masqueEndpoint}) =>
+      builder.build(
+        mode,
+        variant: variant,
+        masqueSni: masqueSni,
+        masqueEndpoint: masqueEndpoint,
+      );
 
   // endregion
 
@@ -865,7 +870,7 @@ class AppState extends ChangeNotifier {
       return;
     }
 
-    final probeCandidates = builder.masqueAutoProbeCandidates(maxPerMode: 2);
+    final probeCandidates = builder.masqueAutoProbeCandidates(maxPerMode: 7);
     final probeOutbounds = [for (final c in probeCandidates) c.outbound];
     const probeTimeoutMs = 6000;
     // On Windows VPN (TUN) mode, creating the Wintun interface and waiting for
@@ -912,15 +917,19 @@ class AppState extends ChangeNotifier {
 
       final winner = probe.sni!;
       final idx = probe.outboundIndex ?? 0;
+      String? winningEndpoint;
       if (idx >= 0 && idx < probeCandidates.length) {
-        _storeWinningMasqueMode(
-          probeCandidates[idx].transport,
-          probeCandidates[idx].variant,
-        );
+        final chosen = probeCandidates[idx];
+        winningEndpoint = chosen.endpoint;
+        _storeWinningMasqueMode(chosen.transport, chosen.variant);
       }
       _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
       try {
-        await _start(attempt ?? _attempt, masqueSni: winner);
+        await _start(
+          attempt ?? _attempt,
+          masqueSni: winner,
+          masqueEndpoint: winningEndpoint,
+        );
       } on _StartCancelled {
         return;
       } catch (e) {
@@ -1057,8 +1066,15 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _start(int attempt, {String? masqueSni}) async {
-    final build = await buildConfig(masqueSni: masqueSni);
+  Future<void> _start(
+    int attempt, {
+    String? masqueSni,
+    String? masqueEndpoint,
+  }) async {
+    final build = await buildConfig(
+      masqueSni: masqueSni,
+      masqueEndpoint: masqueEndpoint,
+    );
     if (attempt != _attempt) throw const _StartCancelled();
     // The Psiphon / Tor types connect directly. As an exit, Psiphon / Tor run only when the
     // config has their upstream inbound.

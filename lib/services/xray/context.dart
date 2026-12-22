@@ -36,6 +36,10 @@ class XrayContext {
   /// null means the saved SNI.
   final String? masqueSni;
 
+  /// An auto-SNI attempt's winning endpoint (`host:port`) for the MASQUE
+  /// outbound so dead endpoints aren't selected before the first ping finishes.
+  final String? masqueEndpoint;
+
   const XrayContext({
     required this.profile,
     required this.device,
@@ -49,6 +53,7 @@ class XrayContext {
     this.exit = ExitNode.worker,
     this.exitType = false,
     this.masqueSni,
+    this.masqueEndpoint,
   });
 
   GeneralSettings get general => profile.general;

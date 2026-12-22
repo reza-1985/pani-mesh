@@ -79,7 +79,10 @@ Future<XrayBuild> buildMasque(XrayContext ctx, MasqueVariant variant) {
       'No MASQUE account yet. Register it in Settings → MASQUE.',
     );
   }
-  final endpoints = masqueEndpoints(ctx);
+  final pinned = ctx.masqueEndpoint?.trim();
+  final hasPinned = pinned != null && pinned.isNotEmpty;
+  final endpoints = hasPinned ? [pinned] : masqueEndpoints(ctx);
+  final useBalancer = !hasPinned;
   final chain = chainOutbounds(ctx);
   final h3 = ctx.masque.transport == 'h3';
   final obfuscation = variant == MasqueVariant.obfuscated;
@@ -96,10 +99,10 @@ Future<XrayBuild> buildMasque(XrayContext ctx, MasqueVariant variant) {
           h3: h3,
           fragment: obfuscation && !h3,
           noise: obfuscation && h3,
-          tag: 'proxy-${i + 1}',
+          tag: useBalancer ? 'proxy-${i + 1}' : 'proxy',
         ),
     ],
-    isBalancer: true,
+    isBalancer: useBalancer,
     outboundAddrs: endpoints.map(endpointHost).toList(),
   );
 }

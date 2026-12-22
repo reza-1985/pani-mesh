@@ -95,7 +95,7 @@ Future<XrayBuild> assemble(
             subjectSelector: 'proxy',
             pingConfig: PingConfig(
               destination: probeUrl,
-              connectivity: connectivityUrl,
+              connectivity: ctx.isWindows ? null : connectivityUrl,
               interval: ctx.testSpeedInterval,
               sampling: probeSamples,
             ),
@@ -118,7 +118,7 @@ List<inbound.Inbound> localInbounds(
     if (ctx.isVpnMode)
       inbound.Tun(
         tag: 'tun-in',
-        name: 'bpb',
+        name: 'Pani Mesh',
         mtu: ctx.isWindows ? 1500 : device.mtu,
         sniffing: ctx.isWindows
             ? const inbound.Sniffing(destOverride: ['http', 'tls'])

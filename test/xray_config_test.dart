@@ -265,7 +265,7 @@ void main() {
     expect(build.probeOutboundTag, 'routing');
     expect((c['inbounds'] as List).first['protocol'], 'tun');
     expect((c['inbounds'] as List).first['settings'], {
-      'name': 'bpb',
+      'name': 'Pani Mesh',
       'MTU': 1500,
     });
     final proxy = (c['outbounds'] as List).first as Map;
@@ -321,7 +321,7 @@ void main() {
         'destOverride': ['http', 'tls'],
       });
       expect(tun['settings'], {
-        'name': 'bpb',
+        'name': 'Pani Mesh',
         'MTU': 1500,
         'gateway': ['10.0.0.1/16'],
         'dns': ['1.1.1.1'],
