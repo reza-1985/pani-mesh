@@ -77,10 +77,39 @@ jobs:
       - name: Build and package Windows release
         run: python scripts/build_windows.py --arch ${{ matrix.arch }}
 
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            foreach ($p in @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $p) { $iscc = $p; break }
+            }
+          }
+          if (-not $iscc) {
+            Write-Host "Installing Inno Setup via choco..."
+            choco install innosetup -y --no-progress | Out-Null
+            foreach ($p in @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $p) { $iscc = $p; break }
+            }
+          }
+          if ($iscc) {
+            & $iscc `
+              "/DMyAppVersion=${{ env.VERSION }}" `
+              "/DMyAppArch=${{ matrix.arch }}" `
+              "/DMySourceDir=$PWD\build\windows\${{ matrix.arch }}\runner\Release" `
+              "/DMyOutputDir=$PWD\dist" `
+              "windows\installer\pani-mesh.iss"
+          } else {
+            Write-Warning "ISCC.exe not found; skipping installer for ${{ matrix.arch }}"
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}-dist
-          path: dist/pani-mesh-*-windows-${{ matrix.arch }}.zip
+          path: |
+            dist/pani-mesh-*-windows-${{ matrix.arch }}.zip
+            dist/pani-mesh-*-windows-${{ matrix.arch }}-setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -154,4 +183,5 @@ jobs:
           files: |
             dist/*.apk
             dist/*.zip
+            dist/*-setup.exe
             dist/SHA256SUMS
