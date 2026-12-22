@@ -24,12 +24,20 @@ import '../services/tor_bridges.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
 import '../services/warp.dart';
+import '../services/windows/platform.dart';
+import '../services/windows/tray.dart';
 import '../services/xray/models.dart';
+import '../services/xray/resolver.dart';
 import '../services/xray/xray_config_builder.dart';
 
 /// The app's state. Settings live in three stores (see models/settings.dart): the profile,
 /// [device] (this phone only) and secrets (the Cloudflare accounts with their tokens, UUIDs
 /// and deployments, encrypted). Each deployment has its own VLESS settings.
+/// A connect that the user stopped (Disconnect) before the platform had started it.
+class _StartCancelled implements Exception {
+  const _StartCancelled();
+}
+
 class AppState extends ChangeNotifier {
   static const _kProfile = 'profile';
   static const _kDevice = 'device';
@@ -118,8 +126,9 @@ class AppState extends ChangeNotifier {
       for (final entry in deployments.where(
         (entry) => entry.account.id == current.account.id,
       ))
-        'https://${entry.deployment.host}/$id',
-      if (customDomain != null) 'https://$customDomain/$id',
+        Resolver.doh(entry.deployment.host, path: '/$id').address('doh'),
+      if (customDomain != null)
+        Resolver.doh(customDomain, path: '/$id').address('doh'),
     }.toList();
   }
 
@@ -245,12 +254,18 @@ class AppState extends ChangeNotifier {
       ConnectionMode.warp => device.warpVariant,
       _ => null,
     };
+    if (Platform.isWindows && name == ConnectionVariant.browserDialer.name) {
+      return ConnectionVariant.normal;
+    }
     return ConnectionVariant.values.asNameMap()[name] ??
         ConnectionVariant.normal;
   }
 
-  /// Proxy mode: only the local SOCKS/HTTP proxy, no VPN.
-  bool get proxyMode => device.appMode == AppMode.proxy;
+  /// Proxy modes use the local SOCKS/HTTP proxy without a device-wide VPN tunnel.
+  bool get proxyMode => device.appMode != AppMode.vpn;
+
+  /// Windows: also sets the system proxy while connected.
+  bool get systemProxyMode => device.appMode == AppMode.systemProxy;
 
   void setMode(ConnectionMode value) =>
       write('device.connection.type', value.name);
@@ -336,6 +351,7 @@ class AppState extends ChangeNotifier {
   XrayConfigBuilder get builder => XrayConfigBuilder(
     profile,
     device,
+    isWindows: Platform.isWindows,
     worker: worker,
     uuid: workerUuid,
     defaultPrivateDnsServers: defaultPrivateDnsServers,
@@ -352,6 +368,13 @@ class AppState extends ChangeNotifier {
   // region init
 
   Future<void> init() async {
+    if (Platform.isWindows) {
+      try {
+        await VpnChannel.recoverSystemProxy();
+      } catch (error) {
+        debugPrint('Could not restore the previous Windows proxy: $error');
+      }
+    }
     _prefs = await SharedPreferences.getInstance();
     _stored = Profile.fromJson(_decodeMap(_prefs.getString(_kProfile)))
         .updated('vless', null);
@@ -379,7 +402,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _redeployDue();
     unawaited(refreshUsage());
-    unawaited(refreshLocalIps());
+    // The first lookup of the exit / local IPs; later ones follow the connection state and
+    // network changes.
+    unawaited(refreshMyIps());
+    unawaited(refreshLocalIps(refreshIps: false));
     _lanTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => refreshLocalIps(),
@@ -559,11 +585,14 @@ class AppState extends ChangeNotifier {
     exitDetail = (_autoSniRunning && _autoSniDetail != null)
         ? _autoSniDetail
         : event.detail;
-    if (error != null && error!.contains(_sshKeyChanged) && profile.ssh.hostKey.isNotEmpty) {
+    if (error != null &&
+        error!.contains(_sshKeyChanged) &&
+        profile.ssh.hostKey.isNotEmpty) {
       // The server presented another key (rebuilt or replaced): forget the old one, so the next
       // connection trusts the new key.
       _storeSshHostKey(null);
-      error = "The SSH server's key changed. Connect again to trust the new key.";
+      error =
+          "The SSH server's key changed. Connect again to trust the new key.";
     }
     if (status == VpnStatus.connected) {
       _masqueRecoveryTimer?.cancel();
@@ -579,6 +608,10 @@ class AppState extends ChangeNotifier {
         if (!_autoUpdateChecked && !_autoUpdateChecking) {
           unawaited(checkForUpdateSilently());
         }
+      } else if (!wasConnected) {
+        // Connected again after a check (a network change): the exit IPs may be different now,
+        // so they are looked up again (the lookup in flight, if any, is dropped).
+        unawaited(refreshMyIps());
       }
     } else {
       _trafficTimer?.cancel();
@@ -644,15 +677,34 @@ class AppState extends ChangeNotifier {
   Future<void> toggle() =>
       status == VpnStatus.disconnected ? connect() : disconnect();
 
+  /// Bumped by every connect and by [disconnect]: a start that finds it changed was stopped by
+  /// the user while it was still preparing (permission, config), and must not connect.
+  int _attempt = 0;
+
+  Future<void> connect() async {
   Future<void> connect() async {
     if (isBusy || _autoSniRunning) return;
+    final attempt = ++_attempt;
     error = null;
+    needsAdmin = false;
+    // Windows VPN mode needs administrator rights: ask before showing any progress.
+    if (Platform.isWindows &&
+        !proxyMode &&
+        !await WindowsPlatform.isAdministrator()) {
+      if (attempt != _attempt) return;
+      error = AdminRequired().message;
+      needsAdmin = true;
+      notifyListeners();
+      return;
+    }
+    if (attempt != _attempt) return;
     status = VpnStatus.connecting;
     notifyListeners();
     try {
       if (!await VpnChannel.prepare(vpn: !proxyMode)) {
         throw StateError('VPN permission denied');
       }
+      if (attempt != _attempt) throw const _StartCancelled();
       // First WARP / MASQUE connection: register the account, which also gives its endpoints.
       final warp = profile.warp, masque = profile.masque;
       if (mode.isWarp && (warp.account == null || warp.endpoints.isEmpty)) {
@@ -678,7 +730,8 @@ class AppState extends ChangeNotifier {
             'Worker is updating. Wait for the update to finish.',
           );
         }
-        final err = deployErrors[deploymentKey(current.account, current.deployment)];
+        final err =
+            deployErrors[deploymentKey(current.account, current.deployment)];
         throw StateError(
           err != null
               ? 'Worker update failed ($err). Update it first: Settings → Cloudflare accounts.'
@@ -686,13 +739,18 @@ class AppState extends ChangeNotifier {
         );
       }
       if (mode == ConnectionMode.masque && masque.autoSni) {
-        await _connectMasqueWithAutoSni();
+        await _connectMasqueWithAutoSni(attempt);
       } else {
-        await _start();
+        await _start(attempt);
       }
+    } on _StartCancelled {
+      // Nothing was started, so no state event will come: the button goes back by itself.
+      status = VpnStatus.disconnected;
+      notifyListeners();
     } catch (e) {
       status = VpnStatus.disconnected;
       error = e is StateError ? e.message : '$e';
+      needsAdmin = e is AdminRequired;
       notifyListeners();
     }
   }
@@ -707,6 +765,21 @@ class AppState extends ChangeNotifier {
   /// Status line shown in the UI during auto-SNI probing, preserved across
   /// native state events while [_autoSniRunning] is true.
   String? _autoSniDetail;
+
+  /// True when the last connect failed only because Windows VPN mode needs administrator rights.
+  bool needsAdmin = false;
+
+  /// Relaunches the app elevated and quits this copy. False when the user declined the UAC prompt.
+  Future<bool> restartAsAdmin() async {
+    if (!await WindowsPlatform.startElevated()) return false;
+    try {
+      await disconnect();
+    } catch (_) {
+      // Quit anyway.
+    }
+    await WindowsTray.quit();
+    exit(0);
+  }
 
   void _setAutoSniDetail(String? text) {
     _autoSniDetail = text;
@@ -762,19 +835,19 @@ class AppState extends ChangeNotifier {
   /// temporary headless Xray instance (no TUN flicker) across all 30 presets,
   /// then starts the VPN once with the first SNI that passes a real HTTP 204
   /// check.
-  Future<void> _connectMasqueWithAutoSni() async {
+  Future<void> _connectMasqueWithAutoSni(int attempt) async {
     if (_autoSniRunning) return;
     _autoSniRunning = true;
     _autoSniCancelled = false;
     try {
-      await _runMasqueAutoSni();
+      await _runMasqueAutoSni(attempt: attempt);
     } finally {
       _autoSniRunning = false;
       _autoSniDetail = null;
     }
   }
 
-  Future<void> _runMasqueAutoSni({String? skipSni}) async {
+  Future<void> _runMasqueAutoSni({int? attempt, String? skipSni}) async {
     final masque = profile.masque;
     final isAuto = MasqueSettings.isAuto(masque.sni);
     // Respect explicit user choice first; on Auto, prioritize lastWorkingSni.
@@ -844,7 +917,9 @@ class AppState extends ChangeNotifier {
       }
       _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
       try {
-        await _start(masqueSni: winner);
+        await _start(attempt ?? _attempt, masqueSni: winner);
+      } on _StartCancelled {
+        return;
       } catch (e) {
         lastError = e is StateError ? e.message : '$e';
         continue;
@@ -928,6 +1003,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
+    _attempt++; // a connect that is still preparing is cancelled
     _autoSniCancelled = true;
     _masqueRecoveryTimer?.cancel();
     _masqueRecoveryTimer = null;
@@ -947,14 +1023,9 @@ class AppState extends ChangeNotifier {
     _masqueRecoveryTimer?.cancel();
     _masqueRecoveryTimer = null;
     if (status == VpnStatus.disconnected) return connect();
-    // Starting again replaces the running session in the service.
-    needsReconnect = false;
-    // Switching from Proxy to VPN mode needs the VPN permission.
-    if (!await VpnChannel.prepare(vpn: !proxyMode)) {
-      error = 'VPN permission denied';
-      notifyListeners();
-      return;
-    }
+    error = null;
+    needsAdmin = false;
+    final attempt = _attempt;
     if (mode == ConnectionMode.masque && profile.masque.autoSni) {
       _autoSniCancelled = true;
       if (_autoSniRunning) await VpnChannel.cancelSniProbe();
@@ -964,15 +1035,28 @@ class AppState extends ChangeNotifier {
       return connect();
     }
     try {
-      await _start();
+      // Switching from Proxy to VPN mode needs the VPN permission (administrator rights on
+      // Windows).
+      if (!await VpnChannel.prepare(vpn: !proxyMode)) {
+        error = 'VPN permission denied';
+        notifyListeners();
+        return;
+      }
+      // Starting again replaces the running session in the service.
+      needsReconnect = false;
+      await _start(attempt);
+    } on _StartCancelled {
+      // Disconnect was pressed meanwhile: it stops the running session itself.
     } catch (e) {
       error = e is StateError ? e.message : '$e';
+      needsAdmin = e is AdminRequired;
       notifyListeners();
     }
   }
 
-  Future<void> _start({String? masqueSni}) async {
+  Future<void> _start(int attempt, {String? masqueSni}) async {
     final build = await buildConfig(masqueSni: masqueSni);
+    if (attempt != _attempt) throw const _StartCancelled();
     // The Psiphon / Tor types connect directly. As an exit, Psiphon / Tor run only when the
     // config has their upstream inbound.
     final exitType = switch (mode) {
@@ -1009,11 +1093,13 @@ class AppState extends ChangeNotifier {
           XrayConfigBuilder.exitLabel(ExitNode.values.byName(exit)),
         if (proxyMode) 'Proxy',
       ].join(' · '),
-      perAppMode: device.perAppMode.name,
-      apps: device.perAppApps,
+      perAppMode: Platform.isWindows ? 'off' : device.perAppMode.name,
+      apps: Platform.isWindows ? const [] : device.perAppApps,
       mtu: device.mtu,
-      appendHttpProxy: device.appendHttpProxy,
+      // Append-HTTP-proxy is removed from the VPN options.
+      appendHttpProxy: false,
       proxyOnly: proxyMode,
+      systemProxy: systemProxyMode,
       exit: exit,
       exitDirect: exitType != null,
       exitRegion: dnsMode ? '' : device.exitRegion,
@@ -1030,6 +1116,9 @@ class AppState extends ChangeNotifier {
           variant == ConnectionVariant.browserDialer,
       verifyConnection: mode.verifiesConnection,
     );
+    // Disconnect was pressed while the platform was starting (its stop found nothing to stop
+    // yet): stop what has just been started.
+    if (attempt != _attempt) await VpnChannel.stop();
   }
 
   bool renewingWarp = false;
@@ -1162,7 +1251,11 @@ class AppState extends ChangeNotifier {
   }
 
   /// Adds scan results to the selected protocol's existing endpoint setting.
-  int installScannedIPs(List<String> ips, {required String protocol, required int port}) {
+  int installScannedIPs(
+    List<String> ips, {
+    required String protocol,
+    required int port,
+  }) {
     final path = switch (protocol) {
       'vless' => 'vless.cleanIps',
       'warp' => 'warp.endpoints',
@@ -1174,7 +1267,10 @@ class AppState extends ChangeNotifier {
       if (protocol == 'vless') return ip;
       return ip.contains(':') ? '[$ip]:$port' : '$ip:$port';
     });
-    final added = values.where((value) => !current.contains(value)).toSet().toList();
+    final added = values
+        .where((value) => !current.contains(value))
+        .toSet()
+        .toList();
     if (added.isNotEmpty) write(path, [...current, ...added]);
     return added.length;
   }
@@ -1192,26 +1288,45 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Looks up the exit IPs (tunnel when connected, local ISP when disconnected).
+  /// Looks up the exit IPs (tunnel when connected, local ISP when disconnected). The latest
+  /// call wins: an older lookup still in flight (another mode or network) is dropped.
+  int _ipsRequest = 0;
+
   Future<void> refreshMyIps() async {
-    if (loadingIps) return;
+    final request = ++_ipsRequest;
+    final connected = isConnected;
     loadingIps = true;
     notifyListeners();
+    MyIps? result;
     try {
-      myIps = await fetchMyIps(connected: isConnected);
+      result = await fetchMyIps(connected: connected);
     } finally {
-      loadingIps = false;
-      notifyListeners();
+      if (request == _ipsRequest) {
+        if (result != null) myIps = result;
+        loadingIps = false;
+        notifyListeners();
+      }
     }
   }
 
+  /// The exit IPs are being looked up, or are about to be (the connection is changing): the
+  /// home page shows … instead of the previous ones.
+  bool get waitingForIps => loadingIps || isBusy;
+
   /// The LAN and local ISP address can change (Wi-Fi switch, hotspot on/off), so it's re-checked often.
-  Future<void> refreshLocalIps() async {
+  /// [refreshIps] false: don't look up the IPs when the address changed (the first check at
+  /// startup, which has its own lookup).
+  Future<void> refreshLocalIps({bool refreshIps = true}) async {
     final ip = await lanIPv4();
     if (ip != lanIp) {
       lanIp = ip;
       notifyListeners();
-      if (!isConnected) unawaited(refreshMyIps()); // Refresh local IP on network change
+      // Only when really disconnected: while the connection is checking itself after this very
+      // network change (connecting), a lookup would run as "disconnected" and replace the
+      // tunnel IPs with the local one.
+      if (refreshIps && status == VpnStatus.disconnected) {
+        unawaited(refreshMyIps()); // Refresh local IP on network change
+      }
     }
   }
 

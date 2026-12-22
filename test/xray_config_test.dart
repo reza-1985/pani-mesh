@@ -264,6 +264,10 @@ void main() {
     final c = build.config;
     expect(build.probeOutboundTag, 'routing');
     expect((c['inbounds'] as List).first['protocol'], 'tun');
+    expect((c['inbounds'] as List).first['settings'], {
+      'name': 'bpb',
+      'MTU': 1500,
+    });
     final proxy = (c['outbounds'] as List).first as Map;
     expect(proxy['tag'], 'proxy-1');
     expect(proxy['protocol'], 'vless');
@@ -282,6 +286,118 @@ void main() {
     expect(rules.last['balancerTag'], 'all-proxies');
     dump('worker_best', c);
   });
+
+  test('direct outbound omits stream settings', () async {
+    final builds = [
+      await builder({}).build(ConnectionMode.worker),
+      await builder({}, {
+        'connection': {'serverlessMode': 'domainFronting'},
+      }).build(ConnectionMode.serverless),
+    ];
+    for (final build in builds) {
+      final direct = (build.config['outbounds'] as List)
+          .cast<Map>()
+          .singleWhere((outbound) => outbound['tag'] == 'direct');
+      expect(direct.containsKey('streamSettings'), isFalse);
+    }
+  });
+
+  test(
+    'Windows TUN uses system routes and blocks traffic outside the tunnel',
+    () async {
+      final config = await XrayConfigBuilder(
+        const Profile(),
+        const DeviceSettings(),
+        isWindows: true,
+        worker: worker,
+        uuid: uuid,
+        resolver: fakeResolve,
+      ).build(ConnectionMode.worker);
+      final tun = (config.config['inbounds'] as List).first as Map;
+      expect(tun['tag'], 'tun-in');
+      expect(tun['sniffing'], {
+        'enabled': true,
+        'routeOnly': true,
+        'destOverride': ['http', 'tls'],
+      });
+      expect(tun['settings'], {
+        'name': 'bpb',
+        'MTU': 1500,
+        'gateway': ['10.0.0.1/16'],
+        'dns': ['1.1.1.1'],
+        'autoSystemRoutingTable': ['0.0.0.0/0'],
+        'autoSystemWfpBlockLeak': ['allexceptlan'],
+        'autoOutboundsInterface': 'auto',
+      });
+      final rules = config.config['routing']['rules'] as List;
+      expect(rules.first['inboundTag'], ['tun-in']);
+      expect(rules.first['outboundTag'], 'direct');
+      expect(rules[1]['inboundTag'], ['tun-in', 'mixed-in']);
+    },
+  );
+
+  test(
+    'Windows VPN routes the app process direct before the other rules',
+    () async {
+      final config = await XrayConfigBuilder(
+        const Profile(),
+        const DeviceSettings(appMode: AppMode.vpn),
+        isWindows: true,
+        worker: worker,
+        uuid: uuid,
+        resolver: fakeResolve,
+      ).build(ConnectionMode.worker);
+      final rules = config.config['routing']['rules'] as List;
+      final first = rules.first as Map;
+      expect(first['inboundTag'], ['tun-in']);
+      expect(first['outboundTag'], 'direct');
+      final process = first['process'] as List;
+      expect(process, hasLength(1));
+      expect(process.single, endsWith('/'));
+      expect(rules[1], {
+        'inboundTag': ['tun-in', 'mixed-in'],
+        'port': 53,
+        'outboundTag': 'dns-out',
+      });
+      expect(rules.where((r) => (r as Map).containsKey('process')).length, 1);
+    },
+  );
+
+  test('Windows proxy mode has no app process routing rule', () async {
+    final config = await XrayConfigBuilder(
+      const Profile(),
+      const DeviceSettings(appMode: AppMode.proxy),
+      isWindows: true,
+      worker: worker,
+      uuid: uuid,
+      resolver: fakeResolve,
+    ).build(ConnectionMode.worker);
+    final rules = config.config['routing']['rules'] as List;
+    expect(rules.any((r) => (r as Map).containsKey('process')), isFalse);
+    expect(rules.first['inboundTag'], ['mixed-in']);
+  });
+
+  test(
+    'Windows Domain Fronting with an exit has one app process rule first',
+    () async {
+      final config = await XrayConfigBuilder(
+        const Profile(),
+        const DeviceSettings(
+          appMode: AppMode.vpn,
+          serverlessMode: 'domainFronting',
+          exitNode: ExitNode.psiphon,
+        ),
+        isWindows: true,
+        resolver: fakeResolve,
+      ).build(ConnectionMode.serverless);
+      final rules = config.config['routing']['rules'] as List;
+      final first = rules.first as Map;
+      expect(first['inboundTag'], ['tun-in']);
+      expect(first['outboundTag'], 'direct');
+      expect(first['process'], hasLength(1));
+      expect(rules.where((r) => (r as Map).containsKey('process')).length, 1);
+    },
+  );
 
   test('routing strategy defaults to AsIs with matching catch-all rules', () async {
     final configs = [
@@ -1052,7 +1168,7 @@ void main() {
 
       final inbounds = (c['inbounds'] as List).cast<Map>();
       expect(inbounds.map((i) => i['tag']), [
-        'tun',
+        'tun-in',
         'mixed-in',
         'tls-decrypt-h11',
         'tls-decrypt-h211',
@@ -1106,7 +1222,7 @@ void main() {
 
         final inbounds = (c['inbounds'] as List).cast<Map>();
         expect(inbounds.map((i) => i['tag']), [
-          'tun',
+          'tun-in',
           'mixed-in',
           '$exit-in',
           'tls-decrypt-h211',
@@ -1279,27 +1395,27 @@ void main() {
             'outboundTag': 'direct',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'port': 53,
             'outboundTag': 'dns-out-exit',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'domain': ['geosite:private'],
             'outboundTag': 'direct',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'ip': ['10.10.34.0/24', '2001:4188:2:600:10:10:34:0/112'],
             'outboundTag': 'block',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'ip': ['geoip:private'],
             'outboundTag': 'direct',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'ip': ['0.0.0.0/0', '::/0'],
             'outboundTag': 'exit',
           },
@@ -1548,17 +1664,12 @@ void main() {
       final sanction = rules.firstWhere(
         (r) => (r['domain'] as List?)?.contains('geosite:openai') ?? false,
       );
-      expect(identical(bypass, sanction), isTrue);
+      expect(identical(bypass, sanction), isFalse);
       expect(
         bypass['domain'],
-        containsAll([
-          'geosite:cn',
-          'domain:example.ir',
-          'geosite:microsoft',
-          'domain:sanctioned.example.com',
-        ]),
+        containsAll(['geosite:cn', 'domain:example.ir']),
       );
-      expect(sanction['outboundTag'], 'direct');
+      expect(sanction['outboundTag'], 'direct-sanction');
       final block = rules.firstWhere(
         (r) =>
             (r['domain'] as List?)?.contains('geosite:category-ads-all') ??

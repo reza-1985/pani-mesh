@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
+import '../services/xray/resolver.dart';
 import '../state/app_state.dart';
 import 'chip_menu.dart';
 import 'theme.dart';
@@ -44,60 +45,7 @@ String? validateProxyPassword(String v) {
 /// A bare IPv4 or IPv6 address (no brackets).
 bool isIp(String v) => InternetAddress.tryParse(v) != null;
 
-class CustomDnsAddress {
-  final String protocol;
-  final String host;
-  final String path;
-
-  const CustomDnsAddress({
-    required this.protocol,
-    required this.host,
-    this.path = '',
-  });
-
-  String get dnsType => switch (protocol) {
-    'https' => 'doh',
-    'quic' => 'doq',
-    _ => protocol,
-  };
-}
-
-/// Parses the supported custom DNS forms: bare IP (UDP), tcp://IP,
-/// https://domain-or-IP/any-path, and quic://domain-or-IP. Explicit ports,
-/// credentials, queries, fragments, and paths on non-DoH schemes are rejected.
-CustomDnsAddress? parseCustomDnsAddress(String value) {
-  final input = value.trim();
-  if (input.isEmpty) return null;
-  if (isIp(input)) return CustomDnsAddress(protocol: 'udp', host: input);
-
-  final uri = Uri.tryParse(input);
-  if (uri == null || !uri.hasAuthority || uri.host.isEmpty || uri.hasPort) {
-    return null;
-  }
-  final protocol = uri.scheme.toLowerCase();
-  if (!const {'tcp', 'https', 'quic'}.contains(protocol) ||
-      uri.userInfo.isNotEmpty ||
-      uri.hasQuery ||
-      uri.hasFragment ||
-      (!isDomain(uri.host) && !isIp(uri.host))) {
-    return null;
-  }
-
-  if (protocol == 'tcp') {
-    if (!isIp(uri.host) || uri.path.isNotEmpty) return null;
-  } else if (protocol == 'quic' && uri.path.isNotEmpty) {
-    return null;
-  }
-
-  return CustomDnsAddress(
-    protocol: protocol,
-    host: uri.host,
-    path: protocol == 'https' ? uri.path : '',
-  );
-}
-
-String? validateCustomDnsAddress(String value) =>
-    parseCustomDnsAddress(value) == null
+String? validateCustomDnsAddress(String value) => Resolver.parse(value) == null
     ? 'Use an IP, tcp://IP, https://host/path, or quic://host.'
     : null;
 
@@ -281,33 +229,30 @@ class SettingsCard extends StatelessWidget {
       ),
       elevation: 0,
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ListTileTheme.merge(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 10,
-          ),
-          minTileHeight: 0,
-          minVerticalPadding: 10,
-          child: Column(
-            children: [
-              for (final (index, child) in children.indexed) ...[
-                child,
-                if (index < children.length - 1)
-                  Divider(
-                    height: 1,
-                    thickness: 0.75,
-                    color: Theme.of(context).colorScheme.outlineVariant
-                        .withValues(alpha: 0.75),
-                    indent: 16,
-                    endIndent: 16,
-                  ),
-              ],
-            ],
-          ),
-          titleTextStyle: Theme.of(context).textTheme.titleMedium,
+      child: ListTileTheme.merge(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 24,
+          vertical: 10,
         ),
+        minTileHeight: 0,
+        minVerticalPadding: 10,
+        child: Column(
+          children: [
+            for (final (index, child) in children.indexed) ...[
+              child,
+              if (index < children.length - 1)
+                Divider(
+                  height: 1,
+                  thickness: 0.75,
+                  color: Theme.of(context).colorScheme.outlineVariant
+                      .withValues(alpha: 0.75),
+                  indent: 16,
+                  endIndent: 16,
+                ),
+            ],
+          ],
+        ),
+        titleTextStyle: Theme.of(context).textTheme.titleMedium,
       ),
     );
   }

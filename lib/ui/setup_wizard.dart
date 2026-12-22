@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,10 @@ import '../models/settings.dart';
 import '../services/cloudflare_api.dart';
 import '../services/cloudflare_client.dart';
 import '../services/net_errors.dart';
+import '../services/tor/tor_config.dart';
+import '../services/core/core.dart';
+import '../services/tor/tor_install.dart';
+import '../services/xray/builds/constants.dart' show torControlPort;
 import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
 import 'cf_accounts_page.dart';
@@ -58,7 +63,10 @@ class _SetupWizardState extends State<SetupWizard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final stepNumber = _step.index + 1;
-    final canGoBack = _step != _Step.done && !_installing && (_step != _Step.account || _signingUp);
+    final canGoBack =
+        _step != _Step.done &&
+        !_installing &&
+        (_step != _Step.account || _signingUp);
 
     return PopScope(
       // System back goes to the previous step instead of closing the app.
@@ -74,7 +82,10 @@ class _SetupWizardState extends State<SetupWizard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_step != _Step.done) ...[
-                  Text('Step $stepNumber of 3', style: theme.textTheme.labelLarge),
+                  Text(
+                    'Step $stepNumber of 3',
+                    style: theme.textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 8),
                   _StepBar(current: _step.index),
                   const SizedBox(height: 24),
@@ -85,7 +96,10 @@ class _SetupWizardState extends State<SetupWizard> {
                     transitionBuilder: (child, animation) => FadeTransition(
                       opacity: animation,
                       child: SlideTransition(
-                        position: Tween(begin: const Offset(0.05, 0), end: Offset.zero).animate(animation),
+                        position: Tween(
+                          begin: const Offset(0.05, 0),
+                          end: Offset.zero,
+                        ).animate(animation),
                         child: child,
                       ),
                     ),
@@ -118,7 +132,10 @@ class _SetupWizardState extends State<SetupWizard> {
                             _go(_Step.done);
                           },
                         ),
-                        _Step.done => _DoneStep(rows: _results, addingAccount: widget.addingAccount),
+                        _Step.done => _DoneStep(
+                          rows: _results,
+                          addingAccount: widget.addingAccount,
+                        ),
                       },
                     ),
                   ),
@@ -149,7 +166,9 @@ class _StepBar extends StatelessWidget {
               duration: const Duration(milliseconds: 250),
               height: 6,
               decoration: BoxDecoration(
-                color: i <= current ? scheme.primary : scheme.surfaceContainerHighest,
+                color: i <= current
+                    ? scheme.primary
+                    : scheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(3),
               ),
             ),
@@ -166,7 +185,12 @@ class _StepLayout extends StatelessWidget {
   final String title;
   final List<Widget> children;
   final List<Widget> buttons;
-  const _StepLayout({required this.icon, required this.title, required this.children, required this.buttons});
+  const _StepLayout({
+    required this.icon,
+    required this.title,
+    required this.children,
+    required this.buttons,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -181,11 +205,21 @@ class _StepLayout extends StatelessWidget {
               children: [
                 Icon(icon, size: 40, color: theme.colorScheme.primary),
                 const SizedBox(height: 16),
-                Text(title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text(
+                  title,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 DefaultTextStyle.merge(
-                  style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: children,
+                  ),
                 ),
               ],
             ),
@@ -217,7 +251,11 @@ class _Instruction extends StatelessWidget {
             backgroundColor: scheme.secondaryContainer,
             child: Text(
               '$number',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onSecondaryContainer),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSecondaryContainer,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -237,7 +275,9 @@ Future<void> _openUrl(BuildContext context, String url) async {
   final messenger = ScaffoldMessenger.of(context);
   if (!await VpnChannel.openUrl(url)) {
     await Clipboard.setData(ClipboardData(text: url));
-    messenger.showSnackBar(const SnackBar(content: Text('Link copied. Open it in your browser.')));
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Link copied. Open it in your browser.')),
+    );
   }
 }
 
@@ -248,7 +288,12 @@ class _AccountStep extends StatelessWidget {
   final VoidCallback onNo;
   final VoidCallback onYes;
   final VoidCallback onBack;
-  const _AccountStep({required this.signingUp, required this.onNo, required this.onYes, required this.onBack});
+  const _AccountStep({
+    required this.signingUp,
+    required this.onNo,
+    required this.onYes,
+    required this.onBack,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -261,12 +306,23 @@ class _AccountStep extends StatelessWidget {
           const SizedBox(width: 12),
           // Takes the rest of the row, so the label stays on one line (and can't overflow).
           Expanded(
-            child: FilledButton(onPressed: onYes, child: const Text("I've verified it")),
+            child: FilledButton(
+              onPressed: onYes,
+              child: const Text("I've verified it"),
+            ),
           ),
         ],
         children: [
-          const _Instruction(1, TextSpan(text: 'Sign up on the Cloudflare page that just opened.')),
-          const _Instruction(2, TextSpan(text: 'Open the email Cloudflare sends you and verify your address.')),
+          const _Instruction(
+            1,
+            TextSpan(text: 'Sign up on the Cloudflare page that just opened.'),
+          ),
+          const _Instruction(
+            2,
+            TextSpan(
+              text: 'Open the email Cloudflare sends you and verify your address.',
+            ),
+          ),
           const _Instruction(3, TextSpan(text: 'Come back here and continue.')),
           const SizedBox(height: 8),
           TextButton.icon(
@@ -282,7 +338,10 @@ class _AccountStep extends StatelessWidget {
       title: 'Welcome to Pani Mesh',
       buttons: [
         Expanded(
-          child: OutlinedButton(onPressed: onNo, child: const Text('No, sign me up')),
+          child: OutlinedButton(
+            onPressed: onNo,
+            child: const Text('No, sign me up'),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -333,7 +392,9 @@ class _TokenStepState extends State<_TokenStep> {
   }
 
   Future<void> _next() async {
-    if (_token.text.trim().isEmpty) return setState(() => _error = 'Paste your API token first');
+    if (_token.text.trim().isEmpty) {
+      return setState(() => _error = 'Paste your API token first');
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -353,12 +414,19 @@ class _TokenStepState extends State<_TokenStep> {
       icon: Symbols.key_rounded,
       title: 'Create an API token',
       buttons: [
-        TextButton(onPressed: _busy ? null : widget.onBack, child: const Text('Back')),
+        TextButton(
+          onPressed: _busy ? null : widget.onBack,
+          child: const Text('Back'),
+        ),
         const Spacer(),
         FilledButton(
           onPressed: _busy ? null : _next,
           child: _busy
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
               : const Text('Next'),
         ),
       ],
@@ -369,7 +437,9 @@ class _TokenStepState extends State<_TokenStep> {
             children: [
               const TextSpan(text: 'Tap '),
               _bold('Create token'),
-              const TextSpan(text: ' below. The permissions are filled in for you.'),
+              const TextSpan(
+                text: ' below. The permissions are filled in for you.',
+              ),
             ],
           ),
         ),
@@ -423,7 +493,11 @@ class _TokenStepState extends State<_TokenStep> {
                 IconButton(
                   tooltip: _obscure ? 'Show' : 'Hide',
                   onPressed: () => setState(() => _obscure = !_obscure),
-                  icon: Icon(_obscure ? Symbols.visibility_rounded : Symbols.visibility_off_rounded),
+                  icon: Icon(
+                    _obscure
+                        ? Symbols.visibility_rounded
+                        : Symbols.visibility_off_rounded,
+                  ),
                 ),
               ],
             ),
@@ -464,7 +538,9 @@ class _Row {
 /// scripts/fetch_tor_bridges.sh), or null without them. Only the wizard uses them.
 Future<List<String>?> _embeddedBridges() async {
   try {
-    final json = jsonDecode(await rootBundle.loadString('assets/tor/bridges.json')) as Map;
+    final json = jsonDecode(
+      await rootBundle.loadString('assets/tor/bridges.json'),
+    ) as Map;
     final bridges = (json['bridges'] as List).whereType<String>().toList();
     return bridges.isEmpty ? null : bridges;
   } catch (_) {
@@ -507,7 +583,8 @@ class _InstallStepState extends State<_InstallStep> {
   /// Adding an account only deploys; WARP and MASQUE belong to the device.
   late final _rows = {
     for (final i in _Item.values)
-      if (!widget.addingAccount || i == _Item.workers || i == _Item.pages) i: _Row(),
+      if (!widget.addingAccount || i == _Item.workers || i == _Item.pages)
+        i: _Row(),
   };
   bool _started = false;
   bool _busy = false;
@@ -542,7 +619,9 @@ class _InstallStepState extends State<_InstallStep> {
     try {
       switch (item) {
         case _Item.workers || _Item.pages:
-          final type = item == _Item.workers ? WorkerType.workers : WorkerType.pages;
+          final type = item == _Item.workers
+              ? WorkerType.workers
+              : WorkerType.pages;
           _deployed[type] = await state.deployFresh(
             token: widget.token.token,
             accountId: _account.id,
@@ -559,7 +638,9 @@ class _InstallStepState extends State<_InstallStep> {
       row
         ..status = _Status.failed
         ..network = isNetworkError(e)
-        ..message = isNetworkError(e) ? "Can't reach the server" : (e is StateError ? e.message : '$e');
+        ..message = isNetworkError(e)
+            ? "Can't reach the server"
+            : (e is StateError ? e.message : '$e');
     }
     if (mounted) setState(() {});
   }
@@ -570,7 +651,9 @@ class _InstallStepState extends State<_InstallStep> {
       _started = true;
       widget.onStarted();
       // First run: keep the wizard on screen until its last page, though things now exist.
-      if (!widget.addingAccount) AppScope.read(context).setSetupInProgress(true);
+      if (!widget.addingAccount) {
+        AppScope.read(context).setSetupInProgress(true);
+      }
     }
     setState(() => _busy = true);
     await Future.wait([for (final item in items.toList()) _install(item)]);
@@ -604,27 +687,71 @@ class _InstallStepState extends State<_InstallStep> {
       _torProgress = 0;
       _torError = null;
     });
+    CoreTransport? transport;
+    CoreClient? client;
+    int? session;
     try {
-      final port = await VpnChannel.startSetupTor(_bridges!);
+      final install = await TorInstall.locate();
+      final dataRoot = '${install.dataRoot}${Platform.pathSeparator}tor-setup';
+      final dataDir = '$dataRoot${Platform.pathSeparator}data';
+      final config = TorConfig(
+        dataDirectory: dataDir,
+        httpTunnelPort: torHttpPort,
+        controlPort: torControlPort,
+        bridges: _bridges!,
+        lyrebird: install.lyrebird,
+      );
+      transport = createPlatformCoreTransport();
+      client = CoreClient(transport);
+      if (transport is ProcessCoreTransport) {
+        await transport.ensureStarted();
+      }
+      final started = await client.startTor(
+        binary: install.executable,
+        dataDir: dataDir,
+        torrc: config.toTorrc(),
+        controlPort: torControlPort,
+        cookiePath: '$dataDir${Platform.pathSeparator}control_auth_cookie',
+        workingDir: install.workingDirectory,
+      );
+      session = started.session;
       var last = -1;
       var since = DateTime.now();
       while (true) {
-        await Future<void>.delayed(const Duration(seconds: 1));
+        final polled = await client.pollTor(session: session, timeoutMs: 1000);
         if (!mounted) return;
-        final status = await VpnChannel.setupTorStatus();
-        if (!status.running) throw StateError(status.error ?? 'Tor stopped');
-        if (status.progress != last) {
-          last = status.progress;
-          since = DateTime.now();
+        final events = (polled['events'] as List?) ?? const [];
+        for (final raw in events) {
+          final e = raw is Map ? raw : const {};
+          final type = e['type'];
+          if (type == 'detail') {
+            final detail = '${e['detail'] ?? ''}';
+            final m = RegExp(r'(\d+)%').firstMatch(detail);
+            if (m != null) {
+              last = int.parse(m.group(1)!);
+              since = DateTime.now();
+            }
+            setState(() => _torProgress = last < 0 ? 0 : last);
+          } else if (type == 'ready') {
+            last = 100;
+            setState(() => _torProgress = 100);
+          } else if (type == 'error' || type == 'exited') {
+            final msg = e['message'];
+            throw StateError(
+              (msg is String && msg.isNotEmpty) ? msg : 'Tor stopped',
+            );
+          }
         }
-        setState(() => _torProgress = status.progress);
-        if (status.progress >= 100) break;
+        if (last >= 100) break;
         if (DateTime.now().difference(since) > const Duration(minutes: 2)) {
           throw StateError("Tor couldn't connect with the built-in bridges");
         }
+        if (polled['ended'] == true) {
+          throw StateError('Tor stopped');
+        }
       }
       setState(() => _torProgress = null);
-      await CloudflareClient.viaTor(port, () => _run(_failed));
+      await CloudflareClient.viaTor(torHttpPort, () => _run(_failed));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -634,7 +761,14 @@ class _InstallStepState extends State<_InstallStep> {
         });
       }
     } finally {
-      await VpnChannel.stopSetupTor();
+      try {
+        if (client != null && session != null) {
+          await client.stopTor();
+        }
+      } catch (_) {}
+      try {
+        await transport?.close();
+      } catch (_) {}
     }
   }
 
@@ -644,12 +778,18 @@ class _InstallStepState extends State<_InstallStep> {
     if (!_saved && _deployed.isNotEmpty) {
       setState(() => _busy = true);
       await AppScope.read(context)
-          .deleteFresh(token: widget.token.token, accountId: _account.id, deployments: _deployed.values.toList())
+          .deleteFresh(
+            token: widget.token.token,
+            accountId: _account.id,
+            deployments: _deployed.values.toList(),
+          )
           .catchError((_) {});
       _deployed.clear();
       if (!mounted) return;
       for (final item in [_Item.workers, _Item.pages]) {
-        if (_rows[item]?.status == _Status.done) _rows[item]!.status = _Status.skipped;
+        if (_rows[item]?.status == _Status.done) {
+          _rows[item]!.status = _Status.skipped;
+        }
       }
     }
     for (final item in _failed.toList()) {
@@ -660,7 +800,6 @@ class _InstallStepState extends State<_InstallStep> {
 
   @override
   void dispose() {
-    VpnChannel.stopSetupTor();
     super.dispose();
   }
 
@@ -668,11 +807,29 @@ class _InstallStepState extends State<_InstallStep> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final icon = switch (row.status) {
-      _Status.waiting => Icon(Symbols.radio_button_unchecked_rounded, color: scheme.outline),
-      _Status.running => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
-      _Status.done => const Icon(Symbols.check_circle_rounded, color: Colors.green, fill: 1),
-      _Status.failed => Icon(Symbols.cancel_rounded, color: scheme.error, fill: 1),
-      _Status.skipped => Icon(Symbols.do_not_disturb_on_rounded, color: scheme.outline),
+      _Status.waiting => Icon(
+        Symbols.radio_button_unchecked_rounded,
+        color: scheme.outline,
+      ),
+      _Status.running => const SizedBox(
+        width: 24,
+        height: 24,
+        child: CircularProgressIndicator(strokeWidth: 2.5),
+      ),
+      _Status.done => const Icon(
+        Symbols.check_circle_rounded,
+        color: Colors.green,
+        fill: 1,
+      ),
+      _Status.failed => Icon(
+        Symbols.cancel_rounded,
+        color: scheme.error,
+        fill: 1,
+      ),
+      _Status.skipped => Icon(
+        Symbols.do_not_disturb_on_rounded,
+        color: scheme.outline,
+      ),
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -687,7 +844,12 @@ class _InstallStepState extends State<_InstallStep> {
               children: [
                 Text(item.label, style: theme.textTheme.bodyLarge),
                 if (row.message != null)
-                  Text(row.message!, style: theme.textTheme.bodySmall?.copyWith(color: scheme.error)),
+                  Text(
+                    row.message!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -771,17 +933,24 @@ class _InstallStepState extends State<_InstallStep> {
             initialSelection: _account,
             expandedInsets: EdgeInsets.zero,
             label: const Text('Cloudflare account'),
-            dropdownMenuEntries: [for (final a in accounts) DropdownMenuEntry(value: a, label: a.name)],
+            dropdownMenuEntries: [
+              for (final a in accounts)
+                DropdownMenuEntry(value: a, label: a.name),
+            ],
             onSelected: (a) {
               if (a != null) setState(() => _account = a);
             },
           ),
           const SizedBox(height: 8),
         ],
-        for (final MapEntry(key: item, value: row) in _rows.entries) _rowTile(context, item, row),
+        for (final MapEntry(key: item, value: row) in _rows.entries)
+          _rowTile(context, item, row),
         if (_torProgress case final progress?) ...[
           const SizedBox(height: 12),
-          Text('Connecting through Tor… $progress%', style: theme.textTheme.bodyMedium),
+          Text(
+            'Connecting through Tor… $progress%',
+            style: theme.textTheme.bodyMedium,
+          ),
           const SizedBox(height: 8),
           LinearProgressIndicator(value: progress / 100),
         ],
@@ -797,11 +966,18 @@ class _InstallStepState extends State<_InstallStep> {
             style: theme.textTheme.bodySmall,
           ),
         ],
-        if (!_busy && failed.any((i) => (i == _Item.workers || i == _Item.pages) && !_rows[i]!.network)) ...[
+        if (!_busy &&
+            failed.any(
+              (i) =>
+                  (i == _Item.workers || i == _Item.pages) &&
+                  !_rows[i]!.network,
+            )) ...[
           const SizedBox(height: 12),
           Text(
             'Workers could not be deployed. Please check your Cloudflare account or use another account.',
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
           ),
         ],
       ],
@@ -826,16 +1002,26 @@ class _DoneStep extends StatelessWidget {
       for (final e in rows.entries)
         if (e.value.status == _Status.skipped) e.key,
     ];
-    final deploySkipped = skipped.any((i) => i == _Item.workers || i == _Item.pages);
-    final registerSkipped = skipped.any((i) => i == _Item.warp || i == _Item.masque);
+    final deploySkipped = skipped.any(
+      (i) => i == _Item.workers || i == _Item.pages,
+    );
+    final registerSkipped = skipped.any(
+      (i) => i == _Item.warp || i == _Item.masque,
+    );
     return _StepLayout(
       icon: Symbols.check_circle_rounded,
       title: skipped.isEmpty ? "You're all set" : 'Almost done',
       buttons: [
         Expanded(
           child: addingAccount
-              ? FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done'))
-              : FilledButton(onPressed: state.finishSetup, child: const Text('Start using Pani Mesh')),
+              ? FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Done'),
+                )
+              : FilledButton(
+                  onPressed: state.finishSetup,
+                  child: const Text('Start using Pani Mesh'),
+                ),
         ),
       ],
       children: [
@@ -845,19 +1031,41 @@ class _DoneStep extends StatelessWidget {
             child: Row(
               children: [
                 row.status == _Status.done
-                    ? const Icon(Symbols.check_circle_rounded, color: Colors.green, fill: 1)
-                    : Icon(Symbols.do_not_disturb_on_rounded, color: theme.colorScheme.outline),
+                    ? const Icon(
+                        Symbols.check_circle_rounded,
+                        color: Colors.green,
+                        fill: 1,
+                      )
+                    : Icon(
+                        Symbols.do_not_disturb_on_rounded,
+                        color: theme.colorScheme.outline,
+                      ),
                 const SizedBox(width: 16),
-                Expanded(child: Text(row.status == _Status.done ? item.label : '${item.label} (skipped)')),
+                Expanded(
+                  child: Text(
+                    row.status == _Status.done
+                        ? item.label
+                        : '${item.label} (skipped)',
+                  ),
+                ),
               ],
             ),
           ),
         if (skipped.isNotEmpty) ...[
           const SizedBox(height: 16),
-          const Text("These protocols will be available once you finish setting them up:"),
-          if (deploySkipped) const Text('• Worker: add a Cloudflare account in Settings → VLESS → Cloudflare accounts.'),
-          if (registerSkipped) const Text('• WARP / MASQUE: Settings → Warp or Masque → Register.'),
-          if (!addingAccount) const Text('Psiphon, Tor and Serverless work without them.'),
+          const Text(
+            "These protocols will be available once you finish setting them up:",
+          ),
+          if (deploySkipped)
+            const Text(
+              '• Worker: add a Cloudflare account in Settings → VLESS → Cloudflare accounts.',
+            ),
+          if (registerSkipped)
+            const Text(
+              '• WARP / MASQUE: Settings → Warp or Masque → Register.',
+            ),
+          if (!addingAccount)
+            const Text('Psiphon, Tor and Serverless work without them.'),
         ],
       ],
     );

@@ -12,6 +12,7 @@
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/*.yml
 !/.github/workflows/*.yml
+!/.github/actions/prepare/*.yml
 
 # Icon sources (the launcher, status bar and splash icons are made from these)
 !/images/**
@@ -20,10 +21,9 @@
 !/lib/**
 !/test/**
 !/scripts/**
+/scripts/__pycache__/
 !/assets/fonts/**
 !/assets/icons/**
-!/assets/dns/
-!/assets/dns/**
 
 # Android
 !/android/build.gradle.kts
@@ -38,6 +38,11 @@
 !/android/app/src/test/kotlin/**
 !/android/app/src/main/res/**
 !/android/app/src/main/assets/psiphon_config.json
+
+# Windows runner (Flutter generates the plugin registrant and ephemeral files)
+!/windows/CMakeLists.txt
+!/windows/flutter/CMakeLists.txt
+!/windows/runner/**
 
 # Native helpers
 !/psiphon/**

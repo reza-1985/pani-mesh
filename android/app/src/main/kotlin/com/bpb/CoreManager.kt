@@ -4,9 +4,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import api.Core
 import go.Seq
-import xray.Controller
-import xray.Xray
+import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArraySet
@@ -49,10 +49,46 @@ object CoreManager {
     private val listeners = CopyOnWriteArraySet<Listener>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** The one core of the process: gomobile binds package api, whose NewCore is this constructor. */
+    private val core by lazy { Core() }
+
     @Volatile
     private var envReady = false
 
-    val controller: Controller by lazy { Xray.newController() }
+    /**
+     * One request of the core's JSON API (package api in core/): returns the response's data,
+     * or throws with its error message. Safe to call from any thread.
+     */
+    fun invoke(method: String, params: JSONObject? = null): JSONObject {
+        val request = JSONObject().put("method", method)
+        if (params != null) request.put("params", params)
+        return data(core.invoke(request.toString()))
+    }
+
+    /**
+     * Forwards a raw JSON-API request string (from Flutter's [ChannelCoreTransport]) to
+     * `Core.invoke` and returns the raw JSON response string.
+     */
+    fun invokeRaw(request: String): String = core.invoke(request)
+
+    private fun data(response: String): JSONObject {
+        val parsed = JSONObject(response)
+        if (!parsed.optBoolean("success")) {
+            throw IllegalStateException(parsed.optString("error", "core request failed"))
+        }
+        return parsed.optJSONObject("data") ?: JSONObject()
+    }
+
+    /**
+     * Like [invoke], with [paramsJson] as the request's params text, passed through untouched
+     * (the app's Xray config and scanner options go to the core exactly as the app made them).
+     */
+    fun invokeJson(method: String, paramsJson: String): JSONObject =
+        data(core.invoke("""{"method":"$method","params":$paramsJson}"""))
+
+    fun isXrayRunning(): Boolean = invoke("xray.state").optBoolean("running")
+
+    fun xrayVersion(): String = invoke("core.version").optString("xray")
 
     private var scannerReserved = false
 
@@ -110,9 +146,9 @@ object CoreManager {
         if (envReady) return
         copyGeoAssets(context)
         Seq.setContext(context.applicationContext)
-        Xray.initEnv(context.filesDir.absolutePath)
+        invoke("core.init", JSONObject().put("assetDir", context.filesDir.absolutePath).put("logDir", CoreLog.logDir(context)))
         envReady = true
-        Log.i(TAG, "Xray ${Xray.version()}")
+        Log.i(TAG, "Xray ${xrayVersion()}")
     }
 
     private fun copyGeoAssets(context: Context) {
@@ -172,7 +208,7 @@ object CoreManager {
         initEnv(context)
         val libDir = context.applicationInfo.nativeLibraryDir
         return mapOf(
-            "xray" to Xray.version(),
+            "xray" to xrayVersion(),
             "psiphon" to output(File(libDir, "libpsiphon.so"), "-version"),
             "tor" to output(File(libDir, "libtor.so"), "--version"),
         )
@@ -204,18 +240,8 @@ object ConfigStore {
         val appendHttpProxy: Boolean = false,
         /** Proxy mode: only the local SOCKS/HTTP proxy, no VPN (TUN) device. */
         val proxyOnly: Boolean = false,
-        /** "psiphon" or "tor" to start that exit process; null for none. */
-        val exit: String? = null,
-        /** Psiphon / Tor type: the exit connects by itself rather than through Xray's inbound. */
-        val exitDirect: Boolean = false,
-        /** The exit's region (ISO code), or "" for the fastest. */
-        val exitRegion: String = "",
-        /** Tor type: direct, a built-in bridge transport (snowflake / obfs4 / meek) or custom. */
-        val torBridge: String? = null,
-        /** Tor type's custom bridge lines. */
-        val torCustomBridges: List<String> = emptyList(),
-        /** Psiphon config fields (JSON) for the mode, added to psiphon_config.json; or null. */
-        val psiphonConfig: String? = null,
+        /** Controlled core launch (JSON), built by Dart: psiphon or tor; null for none. */
+        val controlled: String? = null,
         /** SSH settings (JSON); the SSH SOCKS server runs inside the Go core process. */
         val sshConfig: String? = null,
         /** Worker's Browser Dialer: Xray's WebSockets are opened by a WebView (see BrowserDialer). */
@@ -233,12 +259,8 @@ object ConfigStore {
             .putInt("mtu", options.mtu)
             .putBoolean("appendHttpProxy", options.appendHttpProxy)
             .putBoolean("proxyOnly", options.proxyOnly)
-            .putString("exit", options.exit)
-            .putBoolean("exitDirect", options.exitDirect)
-            .putString("exitRegion", options.exitRegion)
-            .putString("torBridge", options.torBridge)
-            .putString("torCustomBridges", options.torCustomBridges.joinToString("\n"))
-            .putString("psiphonConfig", options.psiphonConfig)
+            .putString("controlled", options.controlled)
+            .remove("exit").remove("exitDirect").remove("exitRegion").remove("torrc").remove("psiphonConfig")
             .putString("sshConfig", options.sshConfig)
             .putBoolean("browserDialer", options.browserDialer)
             .putBoolean("verifyConnection", options.verifyConnection)
@@ -266,13 +288,7 @@ object ConfigStore {
             mtu = prefs.getInt("mtu", 1500),
             appendHttpProxy = prefs.getBoolean("appendHttpProxy", false),
             proxyOnly = prefs.getBoolean("proxyOnly", false),
-            exit = prefs.getString("exit", null),
-            exitDirect = prefs.getBoolean("exitDirect", false),
-            exitRegion = prefs.getString("exitRegion", null) ?: "",
-            torBridge = prefs.getString("torBridge", null),
-            torCustomBridges = prefs.getString("torCustomBridges", null)
-                ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
-            psiphonConfig = prefs.getString("psiphonConfig", null),
+            controlled = prefs.getString("controlled", null),
             sshConfig = prefs.getString("sshConfig", null),
             browserDialer = prefs.getBoolean("browserDialer", false),
             verifyConnection = prefs.getBoolean("verifyConnection", false),

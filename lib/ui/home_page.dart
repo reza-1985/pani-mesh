@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -43,11 +45,13 @@ class HomePage extends StatelessWidget {
           ],
         ),
         actions: [
-          // VPN: the whole device; Proxy: only apps set to use the local SOCKS/HTTP proxy.
+          // VPN: device traffic; Proxy: configured apps; system proxy: Windows Internet Settings.
           ChipMenu(
-            values: AppMode.values,
+            values: Platform.isWindows
+                ? AppMode.values
+                : const [AppMode.vpn, AppMode.proxy],
             selected: state.device.appMode,
-            label: (v) => v == AppMode.proxy ? 'Proxy mode' : 'VPN mode',
+            label: (v) => v.label,
             onSelected: state.setAppMode,
             enabled: !state.isBusy,
           ),
@@ -174,7 +178,10 @@ class _ReconnectBanner extends StatelessWidget {
         title: const Text('Settings changed'),
         subtitle: const Text('Reconnect to apply them.'),
         trailing: FilledButton.tonal(
-          onPressed: state.reconnect,
+          onPressed: () async {
+            await state.reconnect();
+            if (context.mounted && state.needsAdmin) askAdmin(context, state);
+          },
           child: const Text('Apply'),
         ),
       ),
@@ -221,15 +228,13 @@ class _WorkerUpdateBanner extends StatelessWidget {
       elevation: 0,
       child: ListTile(
         leading: Icon(
-          error != null ? Symbols.error_outline_rounded : Symbols.system_update_alt_rounded,
+          error != null
+              ? Symbols.error_outline_rounded
+              : Symbols.system_update_alt_rounded,
           color: error != null ? scheme.error : scheme.primary,
         ),
         title: Text(title),
-        subtitle: Text(
-          subtitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
         trailing: deploying
             ? const SizedBox(
                 width: 24,
@@ -322,10 +327,7 @@ class _TrafficCard extends StatelessWidget {
                 Icon(icon, size: 18, weight: 600, color: muted),
                 Text(
                   '${formatBytes(rate)}/s',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -465,10 +467,7 @@ class _UsageCard extends StatelessWidget {
         if (usage != null) ...[
           _KeyValue(
             'This worker',
-            Text(
-              formatCount(usage.worker),
-              style: theme.textTheme.titleMedium,
-            ),
+            Text(formatCount(usage.worker), style: theme.textTheme.titleMedium),
           ),
           const SizedBox(height: 4),
           _AccountUsage(total: usage.total, limit: _limit),

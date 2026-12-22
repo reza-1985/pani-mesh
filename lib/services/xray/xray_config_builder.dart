@@ -18,7 +18,7 @@ class XrayConfigBuilder {
   static const httpsPorts = c.httpsPorts;
   static const probeUrl = c.probeUrl;
   static const connectivityUrl = c.connectivityUrl;
-  static const fakeSniServers = c.fakeSniServers;
+  static final fakeSniServers = c.fakeSniServers;
   static const localProxyPort = c.localProxyPort;
   static const exitUpstreamPort = c.exitUpstreamPort;
   static const exitPort = c.exitPort;
@@ -34,6 +34,7 @@ class XrayConfigBuilder {
   final List<String> defaultPrivateDnsServers;
   final HostResolver resolver;
   final Random _random;
+  final bool isWindows;
 
   XrayConfigBuilder(
     this.profile,
@@ -41,6 +42,7 @@ class XrayConfigBuilder {
     this.worker,
     this.uuid,
     this.defaultPrivateDnsServers = const [],
+    this.isWindows = false,
     HostResolver? resolver,
     Random? random,
   }) : resolver = resolver ?? systemResolve,
@@ -61,6 +63,7 @@ class XrayConfigBuilder {
     resolver: resolver,
     random: _random,
     mode: mode,
+    isWindows: isWindows,
     exit: exit,
     exitType: exitType,
     masqueSni: masqueSni,

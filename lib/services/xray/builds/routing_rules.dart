@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bpb/services/xray/models.dart';
 
 import '../../../models/settings.dart' show ExitNode;
@@ -6,22 +8,49 @@ import '../geo_assets.dart';
 import '../routing.dart';
 import 'constants.dart';
 
+/// Windows routes the app's own process around the TUN unless the build disables the bypass.
+const _windowsProcessBypassEnabled = bool.fromEnvironment(
+  'BPB_WINDOWS_EXPERIMENTAL_PROCESS_BYPASS',
+  defaultValue: true,
+);
+
+/// Windows: send the app's own process direct before every other rule. WinTun still hijacks
+/// dnscache even when the process is bypassed in the system routing table, so Xray must bypass
+/// it in routing. Only the TUN (VPN) mode has such traffic; proxy mode has no `tun-in`.
+Rule? windowsProcessBypassRule(XrayContext ctx) {
+  if (!_windowsProcessBypassEnabled || !ctx.isWindows || !ctx.isVpnMode) {
+    return null;
+  }
+  final directory = Directory(File(Platform.resolvedExecutable).parent.path)
+      .resolveSymbolicLinksSync()
+      .replaceAll(r'\', '/');
+  return Rule(
+    inboundTag: const ['tun-in'],
+    process: [directory.endsWith('/') ? directory : '$directory/'],
+    outboundTag: 'direct',
+  );
+}
+
 /// The routing rules, in the order Xray applies them.
 List<Rule> buildRoutingRules(
   XrayContext ctx, {
   required List<GeoAsset> geo,
   required bool isBalancer,
   required String dnsOutbound,
+  bool includeProcessBypass = true,
 }) {
   final routing = ctx.profile.routing;
   final isServerlessPacket = ctx.isSlPacket;
   final isServerlessDns = ctx.isSlDns;
+  final listenners = ctx.isVpnMode ? ['tun-in', 'mixed-in'] : ['mixed-in'];
+  final bypass = includeProcessBypass ? windowsProcessBypassRule(ctx) : null;
   final rules = <Rule>[
-    Rule(inboundTag: ['tun', 'mixed-in'], port: 53, outboundTag: dnsOutbound),
+    ?bypass,
+    Rule(inboundTag: listenners, port: 53, outboundTag: dnsOutbound),
   ];
 
   final outTag = isBalancer ? 'all-proxies' : 'proxy';
-  final inboundTag = ctx.frontedExit ? ['tun', 'mixed-in'] : null;
+  final inboundTag = ctx.frontedExit ? listenners : null;
   // Through the connection itself: the remote DNS over VLESS / WARP (also with a Psiphon / Tor
   // exit, like BPB with a chain proxy, since the connection is up first), and Psiphon / Tor
   // reaching their servers as an exit (Serverless: with fragment).
@@ -35,7 +64,7 @@ List<Rule> buildRoutingRules(
     );
   }
 
-  if (isServerlessDns) {
+  if (isServerlessDns && ctx.hasFakeSniResolver) {
     for (final name in fakeSniServers.keys) {
       rules.add(
         Rule(inboundTag: ['$name-dns'], outboundTag: 'tls-wrapper-$name'),
@@ -72,14 +101,26 @@ List<Rule> buildRoutingRules(
         .where((g) => !g.isBlock && g.dns != GeoDns.antiSanction)
         .map((g) => g.geosite),
     ...routing.bypass.domains.map((d) => 'domain:$d'),
-    if (ctx.antiSanction)
-      ...geo.where((g) => g.dns == GeoDns.antiSanction).map((g) => g.geosite),
-    if (ctx.antiSanction)
-      ...routing.sanctionBypass.domains.map((d) => 'domain:$d'),
   ];
   rules.add(
     Rule(domain: bypassDomains, outboundTag: 'direct', inboundTag: inboundTag),
   );
+
+  if (ctx.antiSanction) {
+    final sanctionDomains = [
+      ...geo.where((g) => g.dns == GeoDns.antiSanction).map((g) => g.geosite),
+      ...routing.sanctionBypass.domains.map((d) => 'domain:$d'),
+    ];
+    if (sanctionDomains.isNotEmpty) {
+      rules.add(
+        Rule(
+          domain: sanctionDomains,
+          outboundTag: 'direct-sanction',
+          inboundTag: inboundTag,
+        ),
+      );
+    }
+  }
 
   final blockIps = [
     '10.10.34.0/24',

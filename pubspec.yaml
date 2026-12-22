@@ -2,12 +2,13 @@ name: bpb
 description: "Cross-platform VPN client."
 publish_to: "none"
 
-version: 1.3.11+21
+version: 1.4.0+22
 
 environment:
   sdk: ^3.13.5
 
 dependencies:
+  country_flags: ^4.1.2
   flutter:
     sdk: flutter
   flutter_highlight: ^0.7.0
@@ -21,7 +22,6 @@ dependencies:
   pointycastle: ^4.0.0
   qr_flutter: ^4.1.0
   shared_preferences: ^2.3.2
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -42,7 +42,9 @@ flutter:
   # Tor bridges for the setup wizard's "Retry with Tor": bridges.json, written at build time by
     # scripts/fetch_tor_bridges.sh (required before building).
     - assets/tor/
-    - assets/dns/
+    # PowerShell helpers the Windows build runs (file dialogs, system proxy, updater); they are read
+    # from data/flutter_assets next to the exe.
+    - lib/services/windows/scripts/
   fonts:
     - family: Baloo
       fonts:

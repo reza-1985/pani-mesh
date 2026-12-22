@@ -1,11 +1,11 @@
-import '../../../models/settings.dart' show AppMode;
+import 'package:bpb/services/xray/stream.dart';
+
 import '../config.dart';
 import '../context.dart';
 import '../inbounds.dart' as inbound;
 import '../models.dart';
 import '../outbounds.dart' as outbound;
 import '../routing.dart';
-import '../stream.dart';
 import 'constants.dart';
 import 'dns_module.dart';
 import 'geo.dart';
@@ -59,15 +59,17 @@ Future<XrayBuild> assemble(
       outbound.Dns(tag: 'dns-out', rules: [outbound.DnsRule('hijack')]),
       if (ctx.chainedExit)
         outbound.Socks(tag: 'exit', address: '127.0.0.1', port: exitPort),
-      outbound.Freedom(
-        tag: 'direct',
-        streamSettings: const StreamSettings(
-          sockopt: Sockopt(
-            domainStrategy: 'UseIP',
-            happyEyeballs: HappyEyeballs(prioritizeIPv6: false),
+      const outbound.Freedom(tag: 'direct'),
+      if (ctx.antiSanction)
+        const outbound.Freedom(
+          tag: 'direct-sanction',
+          streamSettings: StreamSettings(
+            sockopt: Sockopt(
+              domainStrategy: 'ForceIP',
+              happyEyeballs: HappyEyeballs(),
+            ),
           ),
         ),
-      ),
       const outbound.Blackhole(tag: 'block', responseType: 'http'),
     ],
     routing: Routing(
@@ -113,12 +115,21 @@ List<inbound.Inbound> localInbounds(
   final auth = device.lanAuth;
   return [
     // Proxy mode has no VPN device: only the mixed inbound below.
-    if (device.appMode != AppMode.proxy)
+    if (ctx.isVpnMode)
       inbound.Tun(
-        tag: 'tun',
-        name: 'xray0',
-        mtu: device.mtu,
-        sniffing: sniffing,
+        tag: 'tun-in',
+        name: 'bpb',
+        mtu: ctx.isWindows ? 1500 : device.mtu,
+        sniffing: ctx.isWindows
+            ? const inbound.Sniffing(destOverride: ['http', 'tls'])
+            : sniffing,
+        gateway: ctx.isWindows ? const ['10.0.0.1/16'] : const [],
+        dns: ctx.isWindows ? const ['1.1.1.1'] : const [],
+        autoSystemRoutingTable: ctx.isWindows ? const ['0.0.0.0/0'] : const [],
+        autoSystemWfpBlockLeak: ctx.isWindows
+            ? const ['allexceptlan']
+            : const [],
+        autoOutboundsInterface: ctx.isWindows ? 'auto' : null,
       ),
     inbound.Mixed(
       // Lets the app reach its own worker API through the tunnel.

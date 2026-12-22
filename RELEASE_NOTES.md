@@ -1,18 +1,20 @@
 <div dir="rtl">
 
-# پانی مش 1.3.11 (Pani Mesh 1.3.11)
+# Pani Mesh v1.4.0
 
-- **اتصال خودکار دوحالته MASQUE (هم روش جدید `H3 + STUN` و هم روش `H2`):** در حالت Auto، برنامه هنگام اتصال هر SNI به‌صورت هم‌زمان هر دو مسیر **`H3 · QUIC` با `STUN Binding request`** و **`H2 · TCP` (عادی و Fragment)** را روی Endpointهای خود کاربر تست می‌کند و هرکدام زودتر وصل شود را خودکار انتخاب و ذخیره می‌کند — تا بدون نیاز به تغییر دستی تنظیمات، هم روی همراه اول و هم روی ایرانسل و وای‌فای وصل شود.
-- **پیش‌فرض شدن `STUN Binding request`:** جایگزینی پکت قدیمی در نویزهای پیش‌فرض UDP با `STUN Binding request`.
-- **اولویت‌بندی بهتر SNIها:** اضافه شدن `www.chess.com` به ابتدای لیست پریست‌ها در کنار `chatgpt.com`، `qaraati.ir`، `github.com` و `elsevier.com`.
+این نسخه با هسته و تغییرات جدید **BPB-VPN v1.4.0** همگام‌سازی شده و تمام قابلیت‌های اختصاصی **Pani Mesh** حفظ شده‌اند.
+
+## تغییرات کلیدی این نسخه
+- **پشتیبانی از نسخه ویندوز (x64 و arm64):** اضافه‌شدن بیلد پرتابل ویندوز با سه حالت `VPN mode` (TUN)، `Proxy mode` و `Set system proxy`، به‌همراه `System Tray` و درخواست خودکار دسترسی ادمین.
+- **بازنویسی هسته (Core API):** انتقال کنترل هسته‌ها (Xray، SSH، Psiphon، Tor و اسکنر) به رابط متمرکز `core/api` برای هماهنگی کامل بین اندروید و ویندوز.
+- **ارتقای هسته‌های جانبی:** به‌روزرسانی **Psiphon** به `v2.0.44` و **Tor** به `v4.9.18`.
+- **بهبود اسکنر:** جداسازی رنج‌های CIDR اسکنر **WARP** و **MASQUE** و بهبود رفتار توقف/مکث اسکن.
+- **رفع اشکالات و بهبودها:** اختیاری‌شدن `MUX` در `Chain Proxy`، بهبود قوانین ضدتحریم، اصلاح باگ `DNS Tester`، حذف محدودیت صفحه لاگ‌ها، به‌روزرسانی پرچم کشورها و نمایشگر Markdown برای یادداشت‌های انتشار.
+
+## قابلیت‌های اختصاصی Pani Mesh (حفظ‌شده)
+- **MASQUE Auto-SNI دوحالته (H3 + STUN و H2):** تست خودکار روی اندپوینت‌های خود کاربر با پیش‌فرض `STUN Binding request` و قرارگیری `www.chess.com` در بالای لیست.
+- **تنظیمات ساده و صفحه اختصاصی Advanced** به‌همراه ۴ پروتکل اصلی در صفحه خانه (`MASQUE` / `WARP` / `Psiphon` / `Tor`).
+- **بررسی خودکار آپدیت (۵ ثانیه بعد از اجرا/اتصال)** و دانلود و نصب مستقیم APK داخل برنامه روی اندروید.
+- **طراحی و برندینگ اختصاصی Pani Mesh** (آیکون‌ها، گوی انیمیشنی خانه، رنگ‌بندی، دیالوگ درباره ما و نام فایل‌های `pani-mesh-*`).
 
 </div>
-
----
-
-## English Summary
-
-- **Dual-mode automatic MASQUE connect (`H3 + STUN` & `H2`):** Auto-SNI now races `H3 · QUIC` with `STUN Binding request` alongside `H2 · TCP` (normal & fragment) on the user's configured endpoints for each candidate SNI, automatically applying and persisting whichever transport, variant, and SNI connects first.
-- **`STUN Binding request` as default UDP noise:** Updated `Profile.defaultUdpNoises` to send a STUN Binding request by default.
-- **Preset priority:** Added `www.chess.com` to the top of `sniPresets` alongside `chatgpt.com`, `qaraati.ir`, `github.com`, and `elsevier.com`.
-- **Release artifacts:** Split APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`), universal APK, and `SHA256SUMS`.

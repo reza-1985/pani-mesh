@@ -18,6 +18,30 @@ const _coralStart = Color(0xFFFF6B4A);
 const _coralEnd = Color(0xFFFF4F5E);
 const _tabular = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
 
+/// Offers to relaunch the app elevated after VPN mode failed for lack of administrator rights.
+Future<void> askAdmin(BuildContext context, AppState state) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Administrator rights needed'),
+      content: const Text(
+        'VPN mode needs administrator rights. Restart Pani Mesh as administrator?',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Restart as admin'),
+        ),
+      ],
+    ),
+  );
+  if (yes == true) await state.restartAsAdmin();
+}
+
 class StatusCard extends StatefulWidget {
   const StatusCard({super.key});
 

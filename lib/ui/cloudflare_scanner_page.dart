@@ -52,11 +52,20 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
   @override
   void dispose() {
     _events?.cancel();
+    // Leaving the page ends the scan: nothing would show its progress or results again.
+    if (_running) unawaited(_stopQuietly());
     _probeCount.dispose();
     _outputCount.dispose();
     _attemptInterval.dispose();
     _probeInterval.dispose();
     super.dispose();
+  }
+
+  /// Stops the scan without caring about the outcome (the page is gone).
+  static Future<void> _stopQuietly() async {
+    try {
+      await ScannerChannel.stop();
+    } catch (_) {}
   }
 
   Future<void> _loadCidrs() async {
@@ -67,9 +76,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
       _selectedCidrs = {};
     });
     try {
-      final values = await ScannerAssets.loadCidrs(
-        warpLike: _protocol.isWarpLike,
-      );
+      final values = await ScannerAssets.loadCidrs(protocol: _protocol);
       if (!mounted) return;
       setState(() {
         _cidrs = values;
@@ -299,6 +306,8 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
     );
     try {
       await ScannerChannel.start(options);
+      // The page was left while the scan was starting: dispose had nothing to stop yet.
+      if (!mounted) unawaited(_stopQuietly());
     } catch (error) {
       await _events?.cancel();
       _events = null;
@@ -425,7 +434,9 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
           if (!supported)
             const Padding(
               padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: Text('Scanning is currently available on Android.'),
+              child: Text(
+                'Scanning is currently available on Android and Windows.',
+              ),
             ),
           const SectionHeader('Scan settings'),
           Card(
@@ -467,9 +478,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
                   _DropdownSetting<int>(
                     label: 'Port',
                     value: _port,
-                    values: _protocol.isWarpLike
-                        ? ScannerAssets.warpPorts
-                        : XrayConfigBuilder.httpsPorts,
+                    values: ScannerAssets.getPorts(_protocol),
                     enabled: !_running,
                     onChanged: (value) => setState(() => _port = value),
                   ),
@@ -537,9 +546,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Symbols.network_check_rounded),
-                  label: Text(
-                    _loadingCidrs ? 'Loading CIDRs…' : 'Start scan',
-                  ),
+                  label: Text(_loadingCidrs ? 'Loading CIDRs…' : 'Start scan'),
                   onPressed: _running || _loadingCidrs || !supported
                       ? null
                       : () => _start(state),

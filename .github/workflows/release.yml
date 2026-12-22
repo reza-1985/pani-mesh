@@ -1,8 +1,11 @@
-# Builds and publishes split and universal APKs. Run it manually from the Actions tab.
-# The release tag is v<version> from pubspec.yaml (version: 1.2.3 gives tag v1.2.3).
+# Builds and publishes Android APKs and desktop archives.
+# Run manually from Actions.
 #
-# Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD under
-# GitHub Settings → Secrets and variables → Actions.
+# The release tag is v<version> from pubspec.yaml.
+#
+# Required secrets:
+# KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+
 name: Release
 
 on:
@@ -17,70 +20,82 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  core:
+    uses: ./.github/workflows/core.yml
+
+  psiphon:
+    uses: ./.github/workflows/psiphon.yml
+
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: python scripts/read_version.py
+
+  desktop:
+    needs: [core, psiphon, version]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read version from pubspec.yaml
+      - uses: ./.github/actions/prepare
+        with:
+          platform: windows
+          arch: ${{ matrix.arch }}
+
+      - name: Extract custom app icons
+        shell: bash
         run: |
-          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d '[:space:]')
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Could not read a x.y.z version from pubspec.yaml (got '$version')"
-            exit 1
+          if [ -f "pani-mesh-icons.zip" ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            unzip -o pani-mesh-icons.zip -d .
+            cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png assets/icons/pani_mesh_logo.png
+            python3 -c "import PIL" 2>/dev/null || python -m pip install --quiet pillow
+            python scripts/extract_pani_face.py
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "Releasing v$version"
+          cp assets/icons/ic_stat_vpn.png assets/icons/1.5x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
 
-      - uses: actions/setup-java@v4
+      - name: Build and package Windows release
+        run: python scripts/build_windows.py --arch ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          name: windows-${{ matrix.arch }}-dist
+          path: dist/pani-mesh-*-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 7
 
-      - uses: actions/setup-node@v4
+  android:
+    needs: [core, psiphon, version]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/prepare
         with:
-          node-version: lts/*
+          platform: android
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-          cache: false
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-
-      - name: Psiphon tunnel core (built from source with the NDK)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: bash scripts/build_psiphon.sh
-
-      - name: Tor and lyrebird (Tor Project's expert bundles, hash-checked)
-        run: bash scripts/fetch_tor.sh
-
-      - name: BPB core (built from core/ with gomobile and the NDK)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: bash scripts/build_core.sh
-
-      - name: Free Go build cache before APK packaging
-        run: |
-          go clean -cache -modcache
-          df -h /
-
-      - name: Routing data (Chocolate4U/Iran-v2ray-rules, latest)
-        run: bash scripts/fetch_geo.sh
-
-      - name: Minify worker
-        working-directory: worker
-        run: |
-          npm install --no-package-lock --no-audit --no-fund
-          npm run minify
-
-      - name: Tor bridges for the setup wizard (fresh each build)
-        run: bash scripts/fetch_tor_bridges.sh
       - name: Extract custom app icons
         run: |
           if [ -f "pani-mesh-icons.zip" ]; then
@@ -90,63 +105,46 @@ jobs:
             python3 -c "import PIL" 2>/dev/null || pip3 install --quiet pillow
             python3 scripts/extract_pani_face.py
           fi
-                    cp assets/icons/ic_stat_vpn.png assets/icons/1.5x/ic_stat_vpn.png
-                    cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
-                    cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
-                    cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
-      - run: flutter pub get --enforce-lockfile
+          cp assets/icons/ic_stat_vpn.png assets/icons/1.5x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
 
       - run: flutter test --no-pub
-      
-          
-      - name: Sign release APKs
+
+      - name: Build and sign release APKs
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Release signing secrets are missing. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Settings > Secrets and variables > Actions."
-            exit 1
-          fi
+        run: python scripts/build_android.py
 
-          mkdir -p android/keystore
-          cleanup() {
-            rm -f android/key.properties android/keystore/release.jks
-          }
-          trap cleanup EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/keystore/release.jks
-          keytool -list -keystore android/keystore/release.jks \
-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-          {
-            printf 'storeFile=../keystore/release.jks\n'
-            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
-            printf 'keyAlias=%s\n' "$KEY_ALIAS"
-            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
-          } > android/key.properties
-          mkdir -p dist
-          flutter build apk --release --split-per-abi --no-pub
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            if [ ! -s "$apk" ]; then
-              echo "::error::Expected APK was not created: $apk"
-              exit 1
-            fi
-            cp "$apk" "dist/pani-mesh-$VERSION-$abi.apk"
-          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-dist
+          path: dist/pani-mesh-*.apk
+          if-no-files-found: error
+          retention-days: 7
 
-          flutter build apk --release --no-pub
-          apk="build/app/outputs/flutter-apk/app-release.apk"
-          if [ ! -s "$apk" ]; then
-            echo "::error::Expected universal APK was not created: $apk"
-            exit 1
-          fi
-          cp "$apk" "dist/pani-mesh-$VERSION-universal.apk"
+  release:
+    needs: [desktop, android, version]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
 
-      - name: Generate APK SHA-256 checksums
-        run: sha256sum dist/pani-mesh-*.apk > dist/SHA256SUMS
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release distributables
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '*-dist'
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: sha256sum dist/pani-mesh-* > dist/SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -156,4 +154,5 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           files: |
             dist/*.apk
+            dist/*.zip
             dist/SHA256SUMS

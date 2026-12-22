@@ -1,8 +1,8 @@
-// Package xray runs Xray-core for the BPB app, bound for Android with gomobile (see
-// scripts/build_core.sh): one Xray instance at a time, started from the app's JSON config,
-// reading from the TUN device the app's VpnService opened. Only what the app uses: start and
-// stop, a delay test through the running instance, the outbound traffic counters, the browser
-// dialer address and the version.
+// Package xray runs Xray-core for the BPB app, behind package api (the core's public surface):
+// one Xray instance at a time, started from the app's JSON config, reading from the TUN device
+// the app's VpnService opened (Android) or one Xray creates itself (desktop). Only what the
+// app uses: start and stop, a delay test through the running instance, the outbound traffic
+// counters, the browser dialer address and the version.
 //
 // The app excludes itself from its VPN, so Xray's own sockets bypass the tunnel without
 // VpnService.protect.
@@ -21,11 +21,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bpb/core/networking"
 	"bpb/core/scanner"
-	sshproxy "bpb/core/ssh"
 	applog "github.com/xtls/xray-core/app/log"
 	commlog "github.com/xtls/xray-core/common/log"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -37,8 +37,7 @@ import (
 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
 )
 
-// ScannerBridge adapts the independent scanner API to gomobile's primitive Go types.
-// Its JSON methods are transport glue for the Android Flutter platform-channel adapter.
+// ScannerBridge runs one scan at a time and hands its events out as JSON, for package api.
 type ScannerBridge struct {
 	mu     sync.Mutex
 	scan   *scanner.Scanner
@@ -211,9 +210,9 @@ type Controller struct {
 	mu               sync.Mutex
 	instance         *core.Instance
 	stats            stats.Manager
-	sshConfig        string
-	sshServer        *sshproxy.Server
 	probeOutboundTag string
+	up               atomic.Bool // an instance is up; read without c.mu
+	cancels          cancelSet   // work Stop ends: a start, probes
 }
 
 const probeOutboundTagConfigKey = "bpbProbeOutboundTag"
@@ -295,30 +294,40 @@ func (w stdoutWriter) Write(s string) error {
 
 func (stdoutWriter) Close() error { return nil }
 
-// IsRunning: an instance is up.
+// IsRunning: an instance is up. It does not wait for a start or stop in progress.
 func (c *Controller) IsRunning() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.instance != nil
-}
-
-// ConfigureSSH sets or clears the SSH SOCKS settings for the next Start call.
-// The service runs in this process and is stopped with the controller.
-func (c *Controller) ConfigureSSH(configJSON string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.instance != nil {
-		return "cannot change SSH settings while Xray is running"
-	}
-	c.sshConfig = configJSON
-	return ""
+	return c.up.Load()
 }
 
 // Start starts an instance from the JSON config, with the TUN device tunFd (0: none, for proxy
 // mode). Does nothing while one is running.
 func (c *Controller) Start(config string, tunFd int32) error {
+	return c.start(config, tunFd, "")
+}
+
+// StartWithEarlyVerification starts the instance and probes its configured outbound at the
+// same time. This lets desktop TUN setup overlap the first connection check.
+func (c *Controller) StartWithEarlyVerification(config string, tunFd int32, url string) error {
+	if url == "" {
+		return errors.New("verification URL is required")
+	}
+	return c.start(config, tunFd, url)
+}
+
+func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
+	// Registered before waiting for the lock, so a Stop at any moment from here on ends this
+	// start instead of waiting for it.
+	ctx, cancel := context.WithCancel(context.Background())
+	remove := c.cancels.add(cancel)
+	defer func() {
+		remove()
+		cancel()
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return ErrStartCancelled
+	}
 	if c.instance != nil {
 		return nil
 	}
@@ -345,21 +354,27 @@ func (c *Controller) Start(config string, tunFd int32) error {
 	if err != nil {
 		return fmt.Errorf("core init failed: %w", err)
 	}
-	var sshServer *sshproxy.Server
-	if c.sshConfig != "" {
-		sshServer, err = sshproxy.StartJSON(c.sshConfig)
-		if err != nil {
-			instance.Close()
-			return fmt.Errorf("SSH Failed: %w", err)
-		}
+	var startErr error
+	if verifyURL == "" {
+		startErr = instance.Start()
+	} else {
+		startErr = startAndVerify(ctx, instance, probeOutboundTag, verifyURL)
 	}
-	if err := instance.Start(); err != nil {
+	if startErr == nil && ctx.Err() != nil {
+		startErr = ErrStartCancelled
+	}
+	if startErr != nil {
 		instance.Close()
-		sshServer.Stop()
-		return fmt.Errorf("startup failed: %w", err)
+		if errors.Is(startErr, ErrStartCancelled) || ctx.Err() != nil {
+			return ErrStartCancelled
+		}
+		if verifyURL != "" {
+			return startErr
+		}
+		return fmt.Errorf("startup failed: %w", startErr)
 	}
 	c.instance = instance
-	c.sshServer = sshServer
+	c.up.Store(true)
 	c.probeOutboundTag = probeOutboundTag
 	c.stats, _ = instance.GetFeature(stats.ManagerType()).(stats.Manager)
 	started = true
@@ -368,31 +383,19 @@ func (c *Controller) Start(config string, tunFd int32) error {
 
 // Stop stops the running instance, if any.
 func (c *Controller) Stop() error {
+	// Ends a start or probes in progress first: they hold or wait for c.mu.
+	c.cancels.cancelAll()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.instance == nil && c.sshServer == nil {
+	if c.instance == nil {
 		return nil
 	}
-	var err error
-	if c.instance != nil {
-		err = c.instance.Close()
-	}
+	err := c.instance.Close()
 	c.instance, c.stats = nil, nil
+	c.up.Store(false)
 	c.probeOutboundTag = ""
-	if c.sshServer != nil {
-		c.sshServer.Stop()
-		c.sshServer = nil
-	}
 	releaseCore()
 	return err
-}
-
-// SSHHostKey is the running SSH exit's server key (SHA256:…), pinned or learned on its first
-// connection, for the app to remember; "" when there is no SSH exit or no key yet.
-func (c *Controller) SSHHostKey() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.sshServer.HostKey()
 }
 
 // OutboundTraffic reads and resets the outbound traffic counters (the config's policy turns
@@ -422,6 +425,12 @@ func (c *Controller) OutboundTraffic() string {
 // MeasureDelay is the time in ms for a GET of url (a 204 / 200 page) through the running
 // instance, the faster of two tries on one connection, so the second skips the handshakes.
 func (c *Controller) MeasureDelay(url string) (int64, error) {
+	return c.MeasureDelayContext(context.Background(), url)
+}
+
+// MeasureDelayContext is MeasureDelay that also ends, with an error, when parent ends. Ending
+// the probe never stops the instance: only Stop does.
+func (c *Controller) MeasureDelayContext(parent context.Context, url string) (int64, error) {
 	c.mu.Lock()
 	instance := c.instance
 	outboundTag := c.probeOutboundTag
@@ -429,9 +438,67 @@ func (c *Controller) MeasureDelay(url string) (int64, error) {
 	if instance == nil {
 		return -1, errors.New("not running")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
+	ctx, release := c.probeContextFrom(parent)
+	defer release()
+	return measureDelay(ctx, instance, outboundTag, url)
+}
 
+func startAndVerify(ctx context.Context, instance *core.Instance, outboundTag, url string) error {
+	startResult := make(chan error, 1)
+	go func() { startResult <- instance.Start() }()
+
+	probeCtx, cancelProbe := context.WithCancel(ctx)
+	defer cancelProbe()
+	probeResult := make(chan error, 1)
+	go func() {
+		_, err := measureDelay(probeCtx, instance, outboundTag, url)
+		probeResult <- err
+	}()
+
+	var probeErr error
+	select {
+	case startErr := <-startResult:
+		if startErr != nil {
+			cancelProbe()
+			<-probeResult
+			return fmt.Errorf("startup failed: %w", startErr)
+		}
+		select {
+		case probeErr = <-probeResult:
+		default:
+			cancelProbe()
+			probeErr = <-probeResult
+		}
+	case probeErr = <-probeResult:
+		if probeErr == nil {
+			if startErr := <-startResult; startErr != nil {
+				return fmt.Errorf("startup failed: %w", startErr)
+			}
+			return nil
+		}
+		if startErr := <-startResult; startErr != nil {
+			return fmt.Errorf("startup failed: %w", startErr)
+		}
+	}
+
+	if ctx.Err() != nil {
+		return ErrStartCancelled
+	}
+	if probeErr != nil {
+		if _, err := measureDelayWithTimeout(ctx, instance, outboundTag, url); err != nil {
+			return fmt.Errorf("connection verification failed: %w", err)
+		}
+	}
+	return nil
+}
+
+func measureDelayWithTimeout(parent context.Context, instance *core.Instance, outboundTag, url string) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, probeTimeout)
+	defer cancel()
+	return measureDelay(ctx, instance, outboundTag, url)
+}
+
+func measureDelay(ctx context.Context, instance *core.Instance, outboundTag, url string) (int64, error) {
 	transport := &http.Transport{
 		TLSHandshakeTimeout: 6 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -486,9 +553,8 @@ func (c *Controller) GetMyIp(url string) (*MyIp, error) {
 	if instance == nil {
 		return nil, errors.New("not running")
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
+	ctx, release := c.probeContext()
+	defer release()
 
 	transport := &http.Transport{
 		TLSHandshakeTimeout: 6 * time.Second,

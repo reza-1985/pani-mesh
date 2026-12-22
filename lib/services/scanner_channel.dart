@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'windows/core.dart';
+
 enum ScanProtocol { vless, warp, masqueH2, masqueH3 }
 
 extension ScanProtocolLabels on ScanProtocol {
@@ -22,7 +24,7 @@ extension ScanProtocolLabels on ScanProtocol {
 
   bool get isMasque =>
       this == ScanProtocol.masqueH2 || this == ScanProtocol.masqueH3;
-  bool get isWarpLike => this != ScanProtocol.vless;
+  bool get isWarp => this == ScanProtocol.warp;
 }
 
 class ScanResult {
@@ -71,18 +73,24 @@ class ScannerChannel {
   static const _methods = MethodChannel('bpb/core');
   static const _events = EventChannel('bpb/scanner');
 
-  static Stream<ScannerEvent> get events =>
-      _events.receiveBroadcastStream().map(
-        (event) => ScannerEvent.fromJson(
-          Map<String, dynamic>.from(jsonDecode(event as String) as Map),
-        ),
-      );
+  static bool get _isWindows =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+  static Stream<ScannerEvent> get events => _isWindows
+      ? WindowsCore.instance.scannerEvents.map(ScannerEvent.fromJson)
+      : _events.receiveBroadcastStream().map(
+          (event) => ScannerEvent.fromJson(
+            Map<String, dynamic>.from(jsonDecode(event as String) as Map),
+          ),
+        );
 
   static bool get isSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || _isWindows);
 
   static Future<void> start(Map<String, dynamic> options) async {
     _requirePlatform();
+    if (_isWindows) return WindowsCore.instance.startScanner(options);
     final error = await _methods.invokeMethod<String>('scannerStart', {
       'config': jsonEncode(options),
     });
@@ -92,6 +100,7 @@ class ScannerChannel {
   /// geoip:cloudflare from the geoip.dat Xray routes with, one CIDR per line.
   static Future<String> vlessCidrs() async {
     _requirePlatform();
+    if (_isWindows) return WindowsCore.instance.scannerCidrs();
     return await _methods.invokeMethod<String>('scannerCidrs') ?? '';
   }
 
@@ -101,6 +110,7 @@ class ScannerChannel {
 
   static Future<void> _call(String method) async {
     _requirePlatform();
+    if (_isWindows) return WindowsCore.instance.scannerControl(method);
     final error = await _methods.invokeMethod<String>(method);
     if (error != null && error.isNotEmpty) throw StateError(error);
   }
@@ -108,7 +118,7 @@ class ScannerChannel {
   static void _requirePlatform() {
     if (!isSupported) {
       throw UnsupportedError(
-        'Cloudflare scanning is currently available on Android only.',
+        'Cloudflare scanning is currently available on Android and Windows only.',
       );
     }
   }
@@ -176,35 +186,54 @@ class ScannerAssets {
     8886,
   ];
 
+  static const masquePorts = [443, 500, 1701, 4500, 4443, 8443, 8095];
+  static const vlessPorts = [443, 8443, 2053, 2083, 2087, 2096];
+
   /// WARP's endpoint ranges. The VLESS pool is geoip:cloudflare ([ScannerChannel.vlessCidrs]).
   static const warpCidrs = [
     '162.159.192.0/24',
-    '162.159.193.0/24',
     '162.159.195.0/24',
-    '162.159.204.0/24',
-    '162.159.198.0/24',
     '188.114.96.0/24',
     '188.114.97.0/24',
     '188.114.98.0/24',
     '188.114.99.0/24',
-    '8.6.112.0/24',
-    '8.34.70.0/24',
-    '8.34.146.0/24',
-    '8.35.211.0/24',
-    '8.39.125.0/24',
-    '8.39.204.0/24',
-    '8.39.214.0/24',
-    '8.47.69.0/24',
-    '2606:4700:d0::/48',
+    '162.159.193.0/24',
+    '2606:4700:d0::/64',
+    '2606:4700:d1::/64',
     '2606:4700:100::/48',
-    '2606:4700:102::/48',
-    '2606:4700:103::/48',
   ];
 
-  static Future<List<String>> loadCidrs({required bool warpLike}) async {
-    final raw = warpLike
+  static const masqueCidrs = [
+    '162.159.192.0/24',
+    '162.159.193.0/24',
+    '162.159.195.0/24',
+    '162.159.196.0/24',
+    '162.159.197.0/24',
+    '162.159.198.0/24',
+    '162.159.199.0/24',
+    '162.159.204.0/24',
+    '162.159.36.0/24',
+    '162.159.46.0/24',
+    '172.65.251.0/24',
+    '188.114.96.0/24',
+    '188.114.97.0/24',
+    '188.114.98.0/24',
+    '188.114.99.0/24',
+    '2606:4700:102::/48',
+    '2606:4700:103::/48',
+    '2606:4700:d0::/48',
+    '2606:4700:d1::/48',
+  ];
+
+  static Future<List<String>> loadCidrs({
+    required ScanProtocol protocol,
+  }) async {
+    final List<String> raw = protocol.isMasque
+        ? masqueCidrs
+        : protocol.isWarp
         ? warpCidrs
         : (await ScannerChannel.vlessCidrs()).split('\n');
+
     final cidrs = raw
         .map((line) => line.trim())
         .where((line) => line.isNotEmpty)
@@ -215,4 +244,10 @@ class ScannerAssets {
     }
     return cidrs;
   }
+
+  static List<int> getPorts(ScanProtocol protocol) => protocol.isMasque
+      ? masquePorts
+      : protocol.isWarp
+      ? warpPorts
+      : vlessPorts;
 }
