@@ -176,7 +176,7 @@ class WindowsPlatform {
     } on FileSystemException {
       throw PlatformException(
         code: 'update_permissions',
-        message: 'BPB cannot update this folder. Move the portable app to a folder you can write to, then retry.',
+        message: 'Pani Mesh cannot update this folder. Move the portable app to a folder you can write to, then retry.',
       );
     }
 

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE_FILES = ("bpb-core.exe", "wintun.dll", "wintun-LICENSE.txt")
 ASSET_FILES = ("geoip.dat", "geosite.dat", "psiphon_config.json")
 REQUIRED_RELEASE_ENTRIES = (
-    "bpb.exe",
+    "pani-mesh.exe",
     "bpb-core.exe",
     "wintun.dll",
     "wintun-LICENSE.txt",

@@ -62,6 +62,7 @@ jobs:
             Copy-Item "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" "assets/icons/pani_mesh_logo.png" -Force
             python -c "import PIL" 2>$null; if ($LASTEXITCODE -ne 0) { python -m pip install --quiet pillow }
             python scripts/extract_pani_face.py
+            python -c "from PIL import Image; img = Image.open('assets/icons/pani_mesh_logo.png').convert('RGBA'); img.save('windows/runner/resources/app_icon.ico', format='ICO', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
           }
           foreach ($d in @("1.5x","2.0x","3.0x","4.0x")) {
             New-Item -ItemType Directory -Force "assets/icons/$d" | Out-Null

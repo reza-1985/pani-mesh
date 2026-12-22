@@ -45,6 +45,14 @@ class WindowsUtility {
   Future<Map<String, dynamic>> checkDns(Map<String, dynamic> request) async =>
       (await _ensure()).checkDns(request);
 
+  /// Probes candidate MASQUE SNIs in parallel through the Windows core.
+  Future<Map<String, dynamic>> probeMasqueSni(
+    Map<String, dynamic> request,
+  ) async => (await _ensure()).probeMasqueSni(request);
+
+  /// Cancels any in-flight MASQUE SNI probe on the Windows core.
+  Future<void> cancelSniProbe() async => (await _ensure()).cancelSniProbe();
+
   Future<void> startEchGateway() async {
     if (_gateway) return;
     await (await _ensure()).startEchGateway();

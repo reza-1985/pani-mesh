@@ -301,29 +301,38 @@ class VpnChannel {
     required String probeUrl,
     int timeoutMs = 6000,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      throw UnsupportedError('SNI probing is currently available on Android only.');
-    }
-    final raw = await _methods.invokeMethod<String>(
-      'probeMasqueSni',
-      jsonEncode({
-        'outbounds': outbounds,
-        'snis': snis,
-        'probeUrl': probeUrl,
-        'timeoutMs': timeoutMs,
-      }),
-    );
-    if (raw == null || raw.isEmpty) {
-      return (
-        ok: false,
-        sni: null,
-        outboundIndex: null,
-        latencyMs: null,
-        cancelled: false,
-        error: 'SNI probe returned no result',
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android && !_isWindows)) {
+      throw UnsupportedError(
+        'SNI probing is currently available on Android and Windows only.',
       );
     }
-    final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    final payload = {
+      'outbounds': outbounds,
+      'snis': snis,
+      'probeUrl': probeUrl,
+      'timeoutMs': timeoutMs,
+    };
+    final Map<String, dynamic> map;
+    if (_isWindows) {
+      map = await WindowsUtility.instance.probeMasqueSni(payload);
+    } else {
+      final raw = await _methods.invokeMethod<String>(
+        'probeMasqueSni',
+        jsonEncode(payload),
+      );
+      if (raw == null || raw.isEmpty) {
+        return (
+          ok: false,
+          sni: null,
+          outboundIndex: null,
+          latencyMs: null,
+          cancelled: false,
+          error: 'SNI probe returned no result',
+        );
+      }
+      map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    }
     final ok = map['ok'] == true;
     final latency = map['latencyMs'];
     final idx = map['outboundIndex'];
@@ -339,9 +348,16 @@ class VpnChannel {
 
   /// Cancels any in-flight [probeMasqueSni] batch.
   static Future<void> cancelSniProbe() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android && !_isWindows)) {
+      return;
+    }
     try {
-      await _methods.invokeMethod('cancelSniProbe');
+      if (_isWindows) {
+        await WindowsUtility.instance.cancelSniProbe();
+      } else {
+        await _methods.invokeMethod('cancelSniProbe');
+      }
     } catch (_) {
       // Ignore if already idle or unsupported.
     }

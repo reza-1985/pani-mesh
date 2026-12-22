@@ -170,7 +170,7 @@ TrayIcon::TrayIcon(flutter::BinaryMessenger* messenger, HWND main_window)
   icon_data_.uCallbackMessage = kTrayCallbackMessage;
   icon_data_.hIcon =
       LoadIconW(instance, MAKEINTRESOURCEW(IDI_APP_ICON));
-  wcscpy_s(icon_data_.szTip, L"BPB");
+  wcscpy_s(icon_data_.szTip, L"Pani Mesh");
 
   if (!Shell_NotifyIconW(NIM_ADD, &icon_data_)) {
     return;

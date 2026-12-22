@@ -45,7 +45,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       static_cast<int>(work_area.left / scale) + 10,
       static_cast<int>(work_area.top / scale) + 10);
   Win32Window::Size size(width, height);
-  if (!window.Create(L"BPB", origin, size)) {
+  if (!window.Create(L"Pani Mesh", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

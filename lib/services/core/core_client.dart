@@ -244,6 +244,18 @@ class CoreClient {
     return _transport.send('dns.check', request);
   }
 
+  /// Probes candidate MASQUE SNIs in parallel using a headless Xray instance.
+  Future<Map<String, dynamic>> probeMasqueSni(
+    Map<String, dynamic> request,
+  ) async {
+    return _transport.send('masque.probeSni', request);
+  }
+
+  /// Cancels any in-flight MASQUE SNI probe.
+  Future<void> cancelSniProbe() async {
+    await _transport.send('masque.cancelSniProbe');
+  }
+
   /// Starts the local ECH gateway.
   Future<void> startEchGateway() async {
     await _transport.send('ech.gateway');
