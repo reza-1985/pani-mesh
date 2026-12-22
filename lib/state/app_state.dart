@@ -682,7 +682,6 @@ class AppState extends ChangeNotifier {
   int _attempt = 0;
 
   Future<void> connect() async {
-  Future<void> connect() async {
     if (isBusy || _autoSniRunning) return;
     final attempt = ++_attempt;
     error = null;

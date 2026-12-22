@@ -54,19 +54,19 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Extract custom app icons
-        shell: bash
+        shell: pwsh
         run: |
-          if [ -f "pani-mesh-icons.zip" ]; then
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            unzip -o pani-mesh-icons.zip -d .
-            cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png assets/icons/pani_mesh_logo.png
-            python3 -c "import PIL" 2>/dev/null || python -m pip install --quiet pillow
+          if (Test-Path "pani-mesh-icons.zip") {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "android/app/src/main/res/mipmap-anydpi-v26"
+            Expand-Archive -Path "pani-mesh-icons.zip" -DestinationPath "." -Force
+            Copy-Item "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" "assets/icons/pani_mesh_logo.png" -Force
+            python -c "import PIL" 2>$null; if ($LASTEXITCODE -ne 0) { python -m pip install --quiet pillow }
             python scripts/extract_pani_face.py
-          fi
-          cp assets/icons/ic_stat_vpn.png assets/icons/1.5x/ic_stat_vpn.png
-          cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
-          cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
-          cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
+          }
+          foreach ($d in @("1.5x","2.0x","3.0x","4.0x")) {
+            New-Item -ItemType Directory -Force "assets/icons/$d" | Out-Null
+            Copy-Item "assets/icons/ic_stat_vpn.png" "assets/icons/$d/ic_stat_vpn.png" -Force
+          }
 
       - uses: ./.github/actions/prepare
         with:
