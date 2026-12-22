@@ -52,6 +52,10 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
   Future<void> _install(String path) async {
     try {
+      if (Platform.isWindows) {
+        await Process.start(path, const [], mode: ProcessStartMode.detached);
+        return;
+      }
       final launched = await VpnChannel.installApk(path);
       if (!launched && mounted) {
         await _openInBrowser();
@@ -64,10 +68,56 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   }
 
   Future<void> _download() async {
-    final apkUrl = widget.update.apkUrl;
-    final cacheDir = apkUrl != null ? await VpnChannel.updateCacheDir() : null;
+    final downloadUrl = widget.update.downloadUrl ?? widget.update.apkUrl;
+    if (downloadUrl == null) {
+      await _openInBrowser();
+      return;
+    }
+
+    if (Platform.isWindows) {
+      final tmpDir = Directory.systemTemp;
+      final safeVersion = widget.update.version.replaceAll(
+        RegExp(r'[^0-9A-Za-z._-]'),
+        '_',
+      );
+      final ext = downloadUrl.endsWith('.exe') ? 'exe' : 'zip';
+      final file = File(
+        '${tmpDir.path}${Platform.pathSeparator}pani-mesh-$safeVersion.$ext',
+      );
+      setState(() {
+        _downloading = true;
+        _progress = null;
+        _error = null;
+      });
+      try {
+        await downloadUpdateApk(
+          downloadUrl,
+          file,
+          proxyPort: widget.state.isConnected ? LocalProxy.port : null,
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          },
+        );
+        if (!mounted) return;
+        setState(() {
+          _downloading = false;
+          _progress = 1.0;
+          _downloadedPath = file.path;
+        });
+        await _install(file.path);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _downloading = false;
+          _error = e is UpdateException ? e.message : '$e';
+        });
+      }
+      return;
+    }
+
+    final cacheDir = await VpnChannel.updateCacheDir();
     if (!mounted) return;
-    if (apkUrl == null || cacheDir == null || cacheDir.isEmpty) {
+    if (cacheDir == null || cacheDir.isEmpty) {
       await _openInBrowser();
       return;
     }
@@ -85,7 +135,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final file = File('$cacheDir/pani-mesh-$safeVersion.apk');
     try {
       await downloadUpdateApk(
-        apkUrl,
+        downloadUrl,
         file,
         proxyPort: widget.state.isConnected ? LocalProxy.port : null,
         onProgress: (p) {
@@ -117,58 +167,71 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       canPop: !_downloading,
       child: AlertDialog(
         title: Text('Pani Mesh ${widget.update.version} is available'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (cleanedNotes.isEmpty)
-                const Text('No release notes.')
-              else
-                MarkdownBody(
-                  data: cleanedNotes,
-                  blockSyntaxes: [_OmitHtmlTableSyntax()],
-                  imageBuilder: (uri, title, alt) {
-                    final description = alt?.isNotEmpty == true
-                        ? alt!
-                        : 'Image';
-                    if (uri.scheme != 'https' && uri.scheme != 'http') {
-                      return Text('$description (image unavailable)');
-                    }
-                    final imageUri = uri.host == 'img.shields.io'
-                        ? uri.replace(
-                            host: 'raster.shields.io',
-                            path: uri.path.replaceFirst(RegExp(r'\.svg$'), ''),
-                          )
-                        : uri;
-                    return Image.network(
-                      imageUri.toString(),
-                      semanticLabel: description,
-                      errorBuilder: (context, error, stackTrace) =>
-                          Text('$description (image unavailable)'),
-                    );
-                  },
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: SingleChildScrollView(
+                child: cleanedNotes.isEmpty
+                    ? const Text('No release notes.')
+                    : MarkdownBody(
+                        data: cleanedNotes,
+                        blockSyntaxes: [_OmitHtmlTableSyntax()],
+                        imageBuilder: (uri, title, alt) {
+                          final description = alt?.isNotEmpty == true
+                              ? alt!
+                              : 'Image';
+                          if (uri.scheme != 'https' && uri.scheme != 'http') {
+                            return Text('$description (image unavailable)');
+                          }
+                          final imageUri = uri.host == 'img.shields.io'
+                              ? uri.replace(
+                                  host: 'raster.shields.io',
+                                  path: uri.path.replaceFirst(
+                                    RegExp(r'\.svg$'),
+                                    '',
+                                  ),
+                                )
+                              : uri;
+                          return Image.network(
+                            imageUri.toString(),
+                            semanticLabel: description,
+                            errorBuilder: (context, error, stackTrace) =>
+                                Text('$description (image unavailable)'),
+                          );
+                        },
+                      ),
+              ),
+            ),
+            if (_downloading) ...[
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: _progress,
+                  minHeight: 6,
                 ),
-              if (_downloading) ...[
-                const SizedBox(height: 16),
-                LinearProgressIndicator(value: _progress),
-                const SizedBox(height: 8),
-                Text(
-                  pct.isEmpty ? 'Downloading APK…' : 'Downloading APK… $pct',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.error,
-                  ),
-                ),
-              ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                pct.isEmpty
+                    ? 'Downloading update…'
+                    : 'Downloading update… $pct',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ],
-          ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+          ],
         ),
         actions: [
           if (!_downloading)
@@ -189,7 +252,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           else
             FilledButton(
               onPressed: _downloading ? null : _download,
-              child: Text(_downloading ? 'Downloading…' : 'Download'),
+              child: Text(
+                _downloading
+                    ? (pct.isEmpty ? 'Downloading…' : 'Downloading… $pct')
+                    : 'Download',
+              ),
             ),
         ],
       ),

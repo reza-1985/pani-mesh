@@ -84,11 +84,16 @@ class UpdateChecker {
     final assets = (json['assets'] as List? ?? const []).whereType<Map>();
     String? downloadUrl;
     for (final abi in abis) {
-      final suffix = abi.startsWith('windows-') ? '-$abi.zip' : '-$abi.apk';
-      downloadUrl = assets
-          .where((a) => '${a['name']}'.endsWith(suffix))
-          .map((a) => '${a['browser_download_url']}')
-          .firstOrNull;
+      final suffixes = abi.startsWith('windows-')
+          ? ['-$abi-setup.exe', '-$abi.zip']
+          : ['-$abi.apk'];
+      for (final suffix in suffixes) {
+        downloadUrl = assets
+            .where((a) => '${a['name']}'.endsWith(suffix))
+            .map((a) => '${a['browser_download_url']}')
+            .firstOrNull;
+        if (downloadUrl != null) break;
+      }
       if (downloadUrl != null) break;
     }
     return AppUpdate(
