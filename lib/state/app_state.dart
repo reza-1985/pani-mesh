@@ -868,7 +868,11 @@ class AppState extends ChangeNotifier {
     final probeCandidates = builder.masqueAutoProbeCandidates(maxPerMode: 2);
     final probeOutbounds = [for (final c in probeCandidates) c.outbound];
     const probeTimeoutMs = 6000;
-    const connectTimeout = Duration(seconds: 6);
+    // On Windows VPN (TUN) mode, creating the Wintun interface and waiting for
+    // routes/connectivity check takes several seconds longer than Android or proxy mode.
+    final connectTimeout = Platform.isWindows && !proxyMode
+        ? const Duration(seconds: 20)
+        : const Duration(seconds: 6);
     final total = candidates.length;
 
     String? lastError;
