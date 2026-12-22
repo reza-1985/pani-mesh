@@ -8,6 +8,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
+import 'country_flag.dart';
 import 'format.dart';
 
 const _cardBg = Color(0xFF1A1F38);
@@ -535,6 +536,9 @@ class _Metrics extends StatelessWidget {
                 label: 'My IP',
                 value: _formatIp(myIp),
                 copyValue: myIp?.ip,
+                leading: myIp?.countryCode?.isNotEmpty == true
+                    ? CountryFlag(countryCode: myIp!.countryCode!)
+                    : null,
                 tabular: true,
               ),
             ),
@@ -567,6 +571,9 @@ class _Metrics extends StatelessWidget {
                   label: 'Worker IP',
                   value: _formatIp(workerIp),
                   copyValue: workerIp?.ip,
+                  leading: workerIp?.countryCode?.isNotEmpty == true
+                      ? CountryFlag(countryCode: workerIp!.countryCode!)
+                      : null,
                   tabular: true,
                 ),
               ),
@@ -587,6 +594,7 @@ class _Metric extends StatelessWidget {
     required this.label,
     required this.value,
     this.copyValue,
+    this.leading,
     this.trailing,
     this.tabular = false,
   });
@@ -594,6 +602,7 @@ class _Metric extends StatelessWidget {
   final String label;
   final String value;
   final String? copyValue;
+  final Widget? leading;
   final Widget? trailing;
   final bool tabular;
 
@@ -617,6 +626,10 @@ class _Metric extends StatelessWidget {
       ),
       child: Row(
         children: [
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
