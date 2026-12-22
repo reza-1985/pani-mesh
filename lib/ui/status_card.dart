@@ -482,8 +482,8 @@ class _Metrics extends StatelessWidget {
   final bool pinging;
   final int? pingMs;
   final Future<void> Function() onPing;
-  final ({String ip, String? isp})? myIp;
-  final ({String ip, String? isp})? workerIp;
+  final ({String? countryCode, String ip, String? isp})? myIp;
+  final ({String? countryCode, String ip, String? isp})? workerIp;
   final String? isp;
   final String? lanIp;
   final bool lanSharing;
@@ -577,7 +577,7 @@ class _Metrics extends StatelessWidget {
     );
   }
 
-  static String _formatIp(({String ip, String? isp})? info) {
+  static String _formatIp(({String? countryCode, String ip, String? isp})? info) {
     return info?.ip ?? '--';
   }
 }
