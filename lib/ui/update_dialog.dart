@@ -53,7 +53,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   Future<void> _install(String path) async {
     try {
       if (Platform.isWindows) {
-        await Process.start(path, const [], mode: ProcessStartMode.detached);
+        if (path.endsWith('.exe')) {
+          await Process.start(path, const [], mode: ProcessStartMode.detached);
+        } else {
+          await Process.start('explorer.exe', ['/select,', path]);
+        }
         return;
       }
       final launched = await VpnChannel.installApk(path);
@@ -75,6 +79,10 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
 
     if (Platform.isWindows) {
+      if (!downloadUrl.endsWith('.exe') && !downloadUrl.endsWith('.zip')) {
+        await _openInBrowser();
+        return;
+      }
       final tmpDir = Directory.systemTemp;
       final safeVersion = widget.update.version.replaceAll(
         RegExp(r'[^0-9A-Za-z._-]'),
