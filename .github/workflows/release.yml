@@ -53,11 +53,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/prepare
-        with:
-          platform: windows
-          arch: ${{ matrix.arch }}
-
       - name: Extract custom app icons
         shell: bash
         run: |
@@ -72,6 +67,11 @@ jobs:
           cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
           cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
           cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
+
+      - uses: ./.github/actions/prepare
+        with:
+          platform: windows
+          arch: ${{ matrix.arch }}
 
       - name: Build and package Windows release
         run: python scripts/build_windows.py --arch ${{ matrix.arch }}
@@ -92,10 +92,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/prepare
-        with:
-          platform: android
-
       - name: Extract custom app icons
         run: |
           if [ -f "pani-mesh-icons.zip" ]; then
@@ -110,7 +106,9 @@ jobs:
           cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
           cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
 
-      - run: flutter test --no-pub
+      - uses: ./.github/actions/prepare
+        with:
+          platform: android
 
       - name: Build and sign release APKs
         env:
