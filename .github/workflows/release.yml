@@ -107,9 +107,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}-dist
-          path: |
-            dist/pani-mesh-*-windows-${{ matrix.arch }}.zip
-            dist/pani-mesh-*-windows-${{ matrix.arch }}-setup.exe
+          path: dist/pani-mesh-*-windows-${{ matrix.arch }}-setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -172,7 +170,7 @@ jobs:
           merge-multiple: true
 
       - name: Generate SHA-256 checksums
-        run: sha256sum dist/pani-mesh-* > dist/SHA256SUMS
+        run: sha256sum dist/*.apk dist/*-setup.exe > dist/SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -182,6 +180,5 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           files: |
             dist/*.apk
-            dist/*.zip
             dist/*-setup.exe
             dist/SHA256SUMS
