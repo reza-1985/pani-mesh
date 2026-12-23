@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -74,7 +73,28 @@ class _StatusCardState extends State<StatusCard> with SingleTickerProviderStateM
       _ticker = null;
       _since = null;
     }
-    if (status == VpnStatus.disconnected) { if (_animController.isAnimating) _animController.stop(); } else { final targetDuration = (status == VpnStatus.connecting || status == VpnStatus.disconnecting) ? const Duration(milliseconds: 19800) : const Duration(seconds: 156); if (_animController.duration != targetDuration) { _animController.duration = targetDuration; _animController.repeat(); } else if (!_animController.isAnimating) { _animController.repeat(); } }
+    if (status == VpnStatus.disconnected) {
+      if (_animController.isAnimating) _animController.stop();
+    } else {
+      final targetDuration =
+          (status == VpnStatus.connecting || status == VpnStatus.disconnecting)
+          ? const Duration(milliseconds: 19800)
+          : const Duration(seconds: 156);
+      if (_animController.duration != targetDuration) {
+        final saved = _animController.value;
+        _animController.duration = targetDuration;
+        _animController.forward(from: saved).then((_) {
+          if (mounted &&
+              _prevStatus != VpnStatus.disconnected &&
+              _animController.duration == targetDuration &&
+              !_animController.isAnimating) {
+            _animController.repeat();
+          }
+        });
+      } else if (!_animController.isAnimating) {
+        _animController.repeat();
+      }
+    }
     if (_prevStatus != VpnStatus.connected && status == VpnStatus.connected && state.pingMs == null && !state.pinging) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) state.testPing(); }); }
 _prevStatus = status;
   }
@@ -220,246 +240,359 @@ final Animation<double> animation;
     return Semantics(
       button: true,
       label: status == VpnStatus.disconnected ? 'Connect' : 'Disconnect',
-      child: AnimatedBuilder(animation: animation, builder: (context, _) { return SizedBox(
-      width: 286,
-      height: 286,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(
-            size: const Size(286, 286),
-            painter: _MeshRingPainter(
-              primary: primary,
-              secondary: secondary,
-              tertiary: status == VpnStatus.disconnected ? _coralStart : secondary,
-              connected: status == VpnStatus.connected,
-              active: busy,
-progress: animation.value,
-            ),
-          ),
-          Container(
-            width: 146,
-            height: 146,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: const [Color(0xFF00D2FF), Color(0xFF8B5CF6), Color(0xFFFF6B4A)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+      child: SizedBox(
+        width: 286,
+        height: 286,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            RepaintBoundary(
+              child: CustomPaint(
+                size: const Size(286, 286),
+                isComplex: true,
+                willChange: busy || status == VpnStatus.connected,
+                painter: _MeshRingPainter(
+                  animation: animation,
+                  primary: primary,
+                  secondary: secondary,
+                  tertiary: status == VpnStatus.disconnected
+                      ? _coralStart
+                      : secondary,
+                  connected: status == VpnStatus.connected,
+                  active: busy,
+                ),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: primary.withValues(alpha: status == VpnStatus.connected ? 0.56 : 0.26),
-                  blurRadius: status == VpnStatus.connected ? 30 : 28,
-                  spreadRadius: status == VpnStatus.connected ? 4 : 2,
-                ),
-                BoxShadow(
-                  color: secondary.withValues(alpha: 0.28),
-                  blurRadius: 36,
-                  spreadRadius: 1,
-                ),
-if (status == VpnStatus.connected)
-                BoxShadow(
-color: primary.withValues(alpha: 0.34),
-blurRadius: 52,
-spreadRadius: 6,
-),
-              ],
             ),
-            child: Material(
-              color: innerColor,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onTap,
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle, gradient: status == VpnStatus.connected ? const RadialGradient(colors: [Color(0x45FFA56E), Color(0x2E8B5CF6), Color(0xFF1B1469)], stops: [0.0, 0.55, 1.0]) : null,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: isDark ? 0.08 : 0.2),
-                    ),
+            RepaintBoundary(
+              child: Container(
+                width: 146,
+                height: 146,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [
+                      Color(0xFF00D2FF),
+                      Color(0xFF8B5CF6),
+                      Color(0xFFFF6B4A),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                  child: ClipOval(
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      AnimatedOpacity(duration: const Duration(milliseconds: 400),
-                        opacity: status == VpnStatus.connected ? 0.96 : (status == VpnStatus.connecting || status == VpnStatus.disconnecting ? 0.24 : 0.11),
-                        child: AnimatedScale(
-                          duration: const Duration(milliseconds: 450), scale: status == VpnStatus.connected ? 1.04 : 0.96,
-                          child: Image.asset(
-                            'assets/icons/pani_face_only.png',
-                            width: 120, height: 120, fit: BoxFit.contain,
+                  boxShadow: [
+                    BoxShadow(
+                      color: primary.withValues(
+                        alpha: status == VpnStatus.connected ? 0.56 : 0.26,
+                      ),
+                      blurRadius: status == VpnStatus.connected ? 30 : 28,
+                      spreadRadius: status == VpnStatus.connected ? 4 : 2,
+                    ),
+                    BoxShadow(
+                      color: secondary.withValues(alpha: 0.28),
+                      blurRadius: 36,
+                      spreadRadius: 1,
+                    ),
+                    if (status == VpnStatus.connected)
+                      BoxShadow(
+                        color: primary.withValues(alpha: 0.34),
+                        blurRadius: 52,
+                        spreadRadius: 6,
+                      ),
+                  ],
+                ),
+                child: Material(
+                  color: innerColor,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onTap,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: status == VpnStatus.connected
+                            ? const RadialGradient(
+                                colors: [
+                                  Color(0x45FFA56E),
+                                  Color(0x2E8B5CF6),
+                                  Color(0xFF1B1469),
+                                ],
+                                stops: [0.0, 0.55, 1.0],
+                              )
+                            : null,
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: isDark ? 0.08 : 0.2,
                           ),
                         ),
                       ),
-                AnimatedOpacity(opacity: status == VpnStatus.connected ? 0.0 : 1.0, duration: const Duration(milliseconds: 450), child:       Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Symbols.power_settings_new_rounded,
-                        size: 46, shadows: status == VpnStatus.connected ? const [Shadow(color: Color(0xCC000000), blurRadius: 10)] : null,
-                        color: primary,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: labelColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.3, shadows: status == VpnStatus.connected ? const [Shadow(color: Color(0xCC000000), blurRadius: 8)] : null,
+                      child: ClipOval(
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            AnimatedOpacity(
+                              duration: const Duration(milliseconds: 400),
+                              opacity: status == VpnStatus.connected
+                                  ? 0.96
+                                  : (status == VpnStatus.connecting ||
+                                            status == VpnStatus.disconnecting
+                                        ? 0.24
+                                        : 0.11),
+                              child: AnimatedScale(
+                                duration: const Duration(milliseconds: 450),
+                                scale: status == VpnStatus.connected
+                                    ? 1.04
+                                    : 0.96,
+                                child: Image.asset(
+                                  'assets/icons/pani_face_only.png',
+                                  width: 120,
+                                  height: 120,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                            AnimatedOpacity(
+                              opacity: status == VpnStatus.connected ? 0.0 : 1.0,
+                              duration: const Duration(milliseconds: 450),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Symbols.power_settings_new_rounded,
+                                    size: 46,
+                                    shadows: status == VpnStatus.connected
+                                        ? const [
+                                            Shadow(
+                                              color: Color(0xCC000000),
+                                              blurRadius: 10,
+                                            ),
+                                          ]
+                                        : null,
+                                    color: primary,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    label,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: labelColor,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.3,
+                                      shadows: status == VpnStatus.connected
+                                          ? const [
+                                              Shadow(
+                                                color: Color(0xCC000000),
+                                                blurRadius: 8,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                  ),
+                                  if (status == VpnStatus.connecting) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'TAP TO CANCEL',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: labelColor.withValues(alpha: 0.7),
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 1.0,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-if (status == VpnStatus.connecting) ...[
-const SizedBox(height: 2),
-Text('TAP TO CANCEL', textAlign: TextAlign.center, style: TextStyle(color: labelColor.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 1.0)),
-],
-                    ],
-                  ), ),
-                    ],
+                    ),
                   ),
-                ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    );
-}),
     );
   }
 }
 
-
-
 class _MeshRingPainter extends CustomPainter {
-  const _MeshRingPainter({
+  _MeshRingPainter({
+    required this.animation,
     required this.primary,
     required this.secondary,
     required this.tertiary,
     required this.active,
     required this.connected,
-    this.progress = 0.0,
-  });
+  }) : super(repaint: animation);
 
+  final Animation<double> animation;
   final Color primary;
   final Color secondary;
   final Color tertiary;
   final bool active;
   final bool connected;
-  final double progress;
 
-  static const _palette = [Color(0xFF00D2FF), Color(0xFF8B5CF6), Color(0xFFFF6B4A)];
+  static const int _n = 12;
+  static const _palette = [
+    Color(0xFF00D2FF),
+    Color(0xFF8B5CF6),
+    Color(0xFFFF6B4A),
+  ];
 
-  Color _nodeColor(int i, int count) {
-    final t = (i / count) * 3.0;
+  // Precomputed once instead of allocating colors and trig constants every frame.
+  static final List<Color> _nodeColors = List<Color>.generate(_n, (i) {
+    final t = (i / _n) * 3.0;
     if (t < 1.0) return Color.lerp(_palette[0], _palette[1], t)!;
     if (t < 2.0) return Color.lerp(_palette[1], _palette[2], t - 1.0)!;
     return Color.lerp(_palette[2], _palette[0], t - 2.0)!;
-  }
+  }, growable: false);
+
+  static final List<double> _baseAngles = List<double>.generate(
+    _n,
+    (i) => (i / _n) * 2 * math.pi - math.pi / 2,
+    growable: false,
+  );
+  static final List<double> _jitterA = List<double>.generate(
+    _n,
+    (i) => math.sin(i * 2.3 + 0.7) * 0.12,
+    growable: false,
+  );
+  static final List<double> _jitterR = List<double>.generate(
+    _n,
+    (i) => math.cos(i * 1.7 + 0.4) * 0.014,
+    growable: false,
+  );
+
+  // Reusable Paint objects and node coordinate buffers to avoid GC churn.
+  final Paint _ringPaint = Paint()..style = PaintingStyle.stroke;
+  final Paint _linePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final Paint _nodePaint = Paint()..style = PaintingStyle.fill;
+
+  final List<Offset> _edgeNodes = List<Offset>.filled(_n, Offset.zero);
+  final List<Offset> _ring1Nodes = List<Offset>.filled(_n, Offset.zero);
+  final List<Offset> _ring2Nodes = List<Offset>.filled(_n, Offset.zero);
+  final List<Offset> _ring3Nodes = List<Offset>.filled(_n, Offset.zero);
+  final List<Offset> _outerDotNodes = List<Offset>.filled(_n, Offset.zero);
 
   @override
   void paint(Canvas canvas, Size size) {
+    final progress = animation.value;
     final center = Offset(size.width / 2, size.height / 2);
     final w = size.width;
-    const n = 12;
     final rEdge = w * 0.265;
     final r1 = w * 0.328;
     final r2 = w * 0.405;
     final r3 = w * 0.468;
+    final rOuter = r3 * 1.03;
     final intensity = connected ? 1.0 : (active ? 0.85 : 0.62);
- final rot1 = (!active && !connected) ? 0.0 : progress * 6 * math.pi; final rot2 = (!active && !connected) ? 0.0 : -progress * 4 * math.pi; final pulse = (!active && !connected) ? 0.45 : (active ? 0.5 + 0.5 * math.sin(progress * 2 * math.pi * 16) : 0.7 + 0.3 * math.sin(progress * 2 * math.pi * 55));
-    final edgeNodes = <Offset>[];
-    final ring1Nodes = <Offset>[];
-    final ring2Nodes = <Offset>[];
-    final ring3Nodes = <Offset>[];
-    final outerDotNodes = <Offset>[];
-    for (int i = 0; i < n; i++) {
-     final baseA = (i / n) * 2 * math.pi - math.pi / 2 + rot1;
-      final a1 = baseA + math.pi / n;
-      final jitterA = math.sin(i * 2.3 + 0.7) * 0.12;
-      final jitterR = math.cos(i * 1.7 + 0.4) * (w * 0.014);
-     final a2 = (i / n) * 2 * math.pi - math.pi / 2 + rot2 + jitterA;
-      final a3 = baseA + math.pi / (n * 1.5);
-      edgeNodes.add(Offset(center.dx + rEdge * math.cos(baseA), center.dy + rEdge * math.sin(baseA)));
-      ring1Nodes.add(Offset(center.dx + r1 * math.cos(a1), center.dy + r1 * math.sin(a1)));
-      ring2Nodes.add(Offset(center.dx + (r2 + jitterR) * math.cos(a2), center.dy + (r2 + jitterR) * math.sin(a2)));
-      ring3Nodes.add(Offset(center.dx + r3 * math.cos(a3), center.dy + r3 * math.sin(a3)));
-      outerDotNodes.add(Offset(center.dx + (r3 * 1.03) * math.cos(baseA), center.dy + (r3 * 1.03) * math.sin(baseA)));
+    final rot1 = (!active && !connected) ? 0.0 : progress * 6 * math.pi;
+    final rot2 = (!active && !connected) ? 0.0 : -progress * 4 * math.pi;
+    final pulse = (!active && !connected)
+        ? 0.45
+        : (active
+              ? 0.5 + 0.5 * math.sin(progress * 2 * math.pi * 16)
+              : 0.7 + 0.3 * math.sin(progress * 2 * math.pi * 55));
+
+    const a1Off = math.pi / _n;
+    const a3Off = math.pi / (_n * 1.5);
+    for (int i = 0; i < _n; i++) {
+      final baseA = _baseAngles[i] + rot1;
+      final a1 = baseA + a1Off;
+      final a2 = _baseAngles[i] + rot2 + _jitterA[i];
+      final a3 = baseA + a3Off;
+      final rr2 = r2 + _jitterR[i] * w;
+      _edgeNodes[i] = Offset(
+        center.dx + rEdge * math.cos(baseA),
+        center.dy + rEdge * math.sin(baseA),
+      );
+      _ring1Nodes[i] = Offset(
+        center.dx + r1 * math.cos(a1),
+        center.dy + r1 * math.sin(a1),
+      );
+      _ring2Nodes[i] = Offset(
+        center.dx + rr2 * math.cos(a2),
+        center.dy + rr2 * math.sin(a2),
+      );
+      _ring3Nodes[i] = Offset(
+        center.dx + r3 * math.cos(a3),
+        center.dy + r3 * math.sin(a3),
+      );
+      _outerDotNodes[i] = Offset(
+        center.dx + rOuter * math.cos(baseA),
+        center.dy + rOuter * math.sin(baseA),
+      );
     }
-    canvas.drawCircle(center, r1, Paint()..style = PaintingStyle.stroke..strokeWidth = 3.2..color = _palette[0].withValues(alpha: (0.16 + 0.08 * pulse) * intensity));
-    canvas.drawCircle(center, r1, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.0..color = _palette[0].withValues(alpha: (0.48 + 0.14 * pulse) * intensity));
-  
-  void drawLine(Offset p1, Offset p2, Color c1, Color c2, double width, double alpha) {
-final paint = Paint()
-..style = PaintingStyle.stroke
-..strokeWidth = width
-..strokeCap = StrokeCap.round
-..shader = ui.Gradient.linear(
-p1,
-p2,
-[
-c1.withValues(alpha: alpha * intensity),
-c2.withValues(alpha: alpha * intensity),
-],
-);
-canvas.drawLine(p1, p2, paint);
-  }
+
+    _ringPaint
+      ..strokeWidth = 3.2
+      ..color = _palette[0].withValues(alpha: (0.16 + 0.08 * pulse) * intensity);
+    canvas.drawCircle(center, r1, _ringPaint);
+    _ringPaint
+      ..strokeWidth = 1.0
+      ..color = _palette[0].withValues(alpha: (0.48 + 0.14 * pulse) * intensity);
+    canvas.drawCircle(center, r1, _ringPaint);
+
+    // Draw mesh lines without allocating 108 per-segment gradient shaders per frame.
+    final faintAlpha = (0.28 + 0.10 * pulse) * intensity;
+    final boldAlpha = (0.62 + 0.18 * pulse) * intensity;
+    for (int i = 0; i < _n; i++) {
+      final next = (i + 1) % _n;
+      final prev = (i + _n - 1) % _n;
+      final c = _nodeColors[i];
+      final faintColor = c.withValues(alpha: faintAlpha);
+      final boldColor = c.withValues(alpha: boldAlpha);
+
+      _linePaint
+        ..strokeWidth = 0.85
+        ..color = faintColor;
+      canvas.drawLine(_ring1Nodes[i], _ring1Nodes[next], _linePaint);
+      canvas.drawLine(_edgeNodes[i], _ring1Nodes[i], _linePaint);
+      canvas.drawLine(_edgeNodes[i], _ring1Nodes[prev], _linePaint);
+      canvas.drawLine(_ring1Nodes[i], _ring2Nodes[i], _linePaint);
+      canvas.drawLine(_ring1Nodes[i], _ring2Nodes[next], _linePaint);
+      canvas.drawLine(_ring2Nodes[next], _ring3Nodes[i], _linePaint);
+
+      _linePaint
+        ..strokeWidth = 1.35
+        ..color = boldColor;
+      canvas.drawLine(_ring2Nodes[i], _ring2Nodes[next], _linePaint);
+      canvas.drawLine(_ring3Nodes[i], _ring3Nodes[next], _linePaint);
+      canvas.drawLine(_ring2Nodes[i], _ring3Nodes[i], _linePaint);
+    }
+
+    // Soft concentric translucent halos instead of 48 per-node radial gradient shaders.
     void drawNode(Offset pos, Color color, double radius, double alpha) {
-final glowRadius = radius * 2.4;
-final glowPaint = Paint()
-..style = PaintingStyle.fill
-..shader = ui.Gradient.radial(
-pos,
-glowRadius,
-[
-color.withValues(alpha: alpha * 0.65 * intensity),
-color.withValues(alpha: 0.0),
-],
-);
-canvas.drawCircle(pos, glowRadius, glowPaint);
-final corePaint = Paint()
-..style = PaintingStyle.fill
-..color = color.withValues(alpha: alpha * intensity);
-canvas.drawCircle(pos, radius, corePaint);
-}
-for (int i = 0; i < n; i++) {
-final next = (i + 1) % n;
-final prev = (i + n - 1) % n;
-final c = _nodeColor(i, n);
-final cNext = _nodeColor(next, n);
-final cPrev = _nodeColor(prev, n);
-final faintAlpha = 0.28 + 0.10 * pulse;
-final boldAlpha = 0.62 + 0.18 * pulse;
-drawLine(ring1Nodes[i], ring1Nodes[next], c, cNext, 0.85, faintAlpha);
-drawLine(ring2Nodes[i], ring2Nodes[next], c, cNext, 1.35, boldAlpha);
-drawLine(ring3Nodes[i], ring3Nodes[next], c, cNext, 1.35, boldAlpha);
-drawLine(edgeNodes[i], ring1Nodes[i], c, c, 0.85, faintAlpha);
-drawLine(edgeNodes[i], ring1Nodes[prev], c, cPrev, 0.85, faintAlpha);
-drawLine(ring1Nodes[i], ring2Nodes[i], c, c, 0.85, faintAlpha);
-drawLine(ring1Nodes[i], ring2Nodes[next], c, cNext, 0.85, faintAlpha);
-drawLine(ring2Nodes[i], ring3Nodes[i], c, c, 1.35, boldAlpha);
-drawLine(ring2Nodes[next], ring3Nodes[i], cNext, c, 0.85, faintAlpha);
-}
-for (int i = 0; i < n; i++) {
-final c = _nodeColor(i, n);
-drawNode(ring3Nodes[i], c, 2.8, 0.90 + 0.10 * pulse);
-drawNode(ring2Nodes[i], c, 2.2, 0.72);
-drawNode(ring1Nodes[i], c, 1.7, 0.55);
-drawNode(outerDotNodes[i], c, 1.3, 0.65);
-}
+      final a = alpha * intensity;
+      _nodePaint.color = color.withValues(alpha: a * 0.18);
+      canvas.drawCircle(pos, radius * 2.3, _nodePaint);
+      _nodePaint.color = color.withValues(alpha: a * 0.34);
+      canvas.drawCircle(pos, radius * 1.45, _nodePaint);
+      _nodePaint.color = color.withValues(alpha: a);
+      canvas.drawCircle(pos, radius, _nodePaint);
+    }
+
+    final outerNodeAlpha = 0.90 + 0.10 * pulse;
+    for (int i = 0; i < _n; i++) {
+      final c = _nodeColors[i];
+      drawNode(_ring3Nodes[i], c, 2.8, outerNodeAlpha);
+      drawNode(_ring2Nodes[i], c, 2.2, 0.72);
+      drawNode(_ring1Nodes[i], c, 1.7, 0.55);
+      drawNode(_outerDotNodes[i], c, 1.3, 0.65);
+    }
   }
 
   @override
   bool shouldRepaint(_MeshRingPainter oldDelegate) =>
+      oldDelegate.animation != animation ||
       oldDelegate.primary != primary ||
       oldDelegate.secondary != secondary ||
       oldDelegate.tertiary != tertiary ||
-      oldDelegate.progress != progress ||
       oldDelegate.active != active ||
       oldDelegate.connected != connected;
 }
