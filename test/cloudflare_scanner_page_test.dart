@@ -236,27 +236,40 @@ void main() {
       expect(find.text('Batch size'), findsNothing);
       expect(find.text('50'), findsOneWidget);
       expect(find.text('100'), findsNWidgets(2));
-      final menu = tester.widget<DropdownButtonFormField<String>>(
-        find.byType(DropdownButtonFormField<String>),
+      final modeField = find.ancestor(
+        of: find.text('Mode'),
+        matching: find.byType(DropdownButtonFormField<String>),
       );
-      expect(menu.initialValue, 'normal');
+      final menu = tester.widget<DropdownButtonFormField<String>>(modeField);
+      final expectedInitial = protocol.isMasque ? alternate : 'normal';
+      expect(menu.initialValue, expectedInitial);
       final dropdown = tester.widget<DropdownButton<String>>(
-        find.byType(DropdownButton<String>),
+        find.descendant(
+          of: modeField,
+          matching: find.byType(DropdownButton<String>),
+        ),
       );
       expect(dropdown.items!.map((item) => item.value), ['normal', alternate]);
       expect(find.byType(SettingsCard), findsNothing);
-      await tester.tap(find.text('Normal'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(label).last);
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<DropdownButtonFormField<String>>(
-              find.byType(DropdownButtonFormField<String>),
-            )
-            .initialValue,
-        alternate,
-      );
+      if (protocol.isMasque) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Normal').last);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DropdownButtonFormField<String>>(modeField).initialValue,
+          'normal',
+        );
+      } else {
+        await tester.tap(find.text('Normal'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DropdownButtonFormField<String>>(modeField).initialValue,
+          alternate,
+        );
+      }
     });
   }
 
