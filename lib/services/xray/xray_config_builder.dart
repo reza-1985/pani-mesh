@@ -136,7 +136,10 @@ class XrayConfigBuilder {
       String endpoint,
     })
   >
-  masqueAutoProbeCandidates({int maxPerMode = 2}) {
+  masqueAutoProbeCandidates({
+    int maxPerMode = 2,
+    List<String>? endpointsOverride,
+  }) {
     final ctx = _context(ConnectionMode.masque);
     final account = ctx.masque.account;
     if (account == null) {
@@ -144,10 +147,17 @@ class XrayConfigBuilder {
         'No MASQUE account yet. Register it in Settings → MASQUE.',
       );
     }
-    final endpoints = masque_build
-        .masqueEndpoints(ctx)
-        .take(maxPerMode)
-        .toList();
+    final rawEndpoints = endpointsOverride != null
+        ? endpointsOverride
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty && ctx.allowedAddress(e))
+              .toList()
+        : masque_build.masqueEndpoints(ctx);
+    final seenEndpoints = <String>{};
+    final endpoints = [
+      for (final ep in rawEndpoints)
+        if (seenEndpoints.add(ep)) ep,
+    ].take(maxPerMode).toList();
 
     final out =
         <
@@ -206,8 +216,9 @@ class XrayConfigBuilder {
     required String mode,
     required String domain,
     required int port,
+    String? masqueSni,
   }) => scanner.scannerOutbound(
-    _context(ConnectionMode.worker),
+    _context(ConnectionMode.worker, masqueSni: masqueSni),
     protocol: protocol,
     mode: mode,
     domain: domain,

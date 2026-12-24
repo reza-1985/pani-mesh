@@ -818,7 +818,29 @@ class MasqueSettings {
   /// Never shown or edited in the UI.
   final String lastWorkingSni;
 
+  /// The endpoint (`host:port`) that last connected successfully; tried first
+  /// alongside the user's configured endpoints.
+  final String lastWorkingEndpoint;
+
   static const defaultSni = 'speed.cloudflare.com';
+
+  /// Curated Cloudflare MASQUE fallback endpoints across diverse `/24` ranges
+  /// and official ports. Used automatically by Auto-SNI only when the user's
+  /// registered endpoints fail to connect (e.g., ISP-specific IP/port blocks).
+  static const fallbackEndpoints = <String>[
+    '162.159.199.1:8095',
+    '162.159.199.1:443',
+    '162.159.199.1:8443',
+    '162.159.198.1:8095',
+    '162.159.198.2:8095',
+    '162.159.197.1:8095',
+    '162.159.195.1:8095',
+    '162.159.192.1:8095',
+    '162.159.195.1:443',
+    '162.159.192.1:443',
+    '162.159.193.1:8095',
+    '188.114.96.1:8095',
+  ];
 
   /// The SNI value that means "pick automatically": auto-SNI tries the
   /// candidates until one connects, and the winner becomes the shown SNI.
@@ -897,6 +919,7 @@ class MasqueSettings {
     this.account,
     this.autoSni = true,
     this.lastWorkingSni = '',
+    this.lastWorkingEndpoint = '',
   });
 
   static MasqueSettings parse(Object? v) {
@@ -926,6 +949,7 @@ class MasqueSettings {
           : null,
       autoSni: _bool(j['autoSni'], d.autoSni),
       lastWorkingSni: _str(j['lastWorkingSni'], d.lastWorkingSni),
+      lastWorkingEndpoint: _str(j['lastWorkingEndpoint'], d.lastWorkingEndpoint),
     );
   }
 
@@ -941,6 +965,7 @@ class MasqueSettings {
     'account': account?.toJson(),
     'autoSni': autoSni,
     'lastWorkingSni': lastWorkingSni,
+    'lastWorkingEndpoint': lastWorkingEndpoint,
   };
 }
 

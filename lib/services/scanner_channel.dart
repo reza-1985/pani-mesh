@@ -46,6 +46,7 @@ class ScannerEvent {
   final int? total;
   final List<ScanResult> results;
   final String? message;
+  final String? lastError;
 
   const ScannerEvent({
     required this.type,
@@ -54,6 +55,7 @@ class ScannerEvent {
     this.total,
     this.results = const [],
     this.message,
+    this.lastError,
   });
 
   factory ScannerEvent.fromJson(Map<String, dynamic> json) => ScannerEvent(
@@ -66,6 +68,7 @@ class ScannerEvent {
         .map((item) => ScanResult.fromJson(Map<String, dynamic>.from(item)))
         .toList(),
     message: json['message'] as String?,
+    lastError: json['lastError'] as String?,
   );
 }
 

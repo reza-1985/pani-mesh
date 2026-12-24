@@ -23,6 +23,7 @@ type Event struct {
 	Total     int      `json:"total,omitempty"`
 	Results   []Result `json:"results,omitempty"`
 	Message   string   `json:"message,omitempty"`
+	LastError string   `json:"lastError,omitempty"`
 }
 
 type Scanner struct {
@@ -203,6 +204,7 @@ func (s *Scanner) run(ctx context.Context, options Options, events chan Event) {
 	var candidatesInFlight sync.WaitGroup
 	var completedMu sync.Mutex
 	completed := 0
+	var lastProbeErr error
 	report := func(ip string, result Result, rejection string, probeErr error) {
 		if rejection == "" {
 			s.addResult(result)
@@ -211,6 +213,9 @@ func (s *Scanner) run(ctx context.Context, options Options, events chan Event) {
 			log.Printf("scanner candidate %s: %v", ip, probeErr)
 		}
 		completedMu.Lock()
+		if probeErr != nil {
+			lastProbeErr = probeErr
+		}
 		completed++
 		done := completed
 		completedMu.Unlock()
@@ -265,11 +270,19 @@ func (s *Scanner) run(ctx context.Context, options Options, events chan Event) {
 	}
 	candidatesInFlight.Wait()
 	results := s.snapshotResults()
+	var lastErrMsg string
+	if len(results) == 0 {
+		completedMu.Lock()
+		if lastProbeErr != nil {
+			lastErrMsg = lastProbeErr.Error()
+		}
+		completedMu.Unlock()
+	}
 	if ctx.Err() != nil {
-		s.finish(events, Event{Type: "stopped", Results: topResults(results, options.OutputCount)})
+		s.finish(events, Event{Type: "stopped", Results: topResults(results, options.OutputCount), LastError: lastErrMsg})
 		return
 	}
-	s.finish(events, Event{Type: "done", Results: topResults(results, options.OutputCount)})
+	s.finish(events, Event{Type: "done", Results: topResults(results, options.OutputCount), LastError: lastErrMsg})
 }
 
 type pingResult struct {

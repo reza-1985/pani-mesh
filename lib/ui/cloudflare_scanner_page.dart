@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../models/settings.dart';
 import '../services/scanner_channel.dart';
 import '../services/xray/xray_config_builder.dart';
 import '../state/app_state.dart';
@@ -23,8 +24,11 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
   final _outputCount = TextEditingController(text: '10');
   final _attemptInterval = TextEditingController(text: '50');
   final _probeInterval = TextEditingController(text: '100');
-  ScanProtocol get _protocol => widget.protocol;
+  late ScanProtocol _activeProtocol;
+  ScanProtocol get _protocol => _activeProtocol;
   String _mode = 'normal';
+  String? _masqueSni;
+  bool _masqueSniInitialized = false;
   bool _customCidrs = false;
   Set<String> _selectedCidrs = {};
   List<String> _cidrs = const [];
@@ -39,14 +43,32 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
   int _total = 0;
   String? _phase;
   String? _error;
+  String? _lastError;
   List<ScanResult> _results = const [];
   Set<String> _selectedResults = {};
 
   @override
   void initState() {
     super.initState();
+    _activeProtocol = widget.protocol;
     _port = _protocol == ScanProtocol.warp ? 2408 : 443;
+    if (_protocol == ScanProtocol.masqueH3) {
+      _mode = 'noise';
+    } else if (_protocol == ScanProtocol.masqueH2) {
+      _mode = 'fragment';
+    }
     unawaited(_loadCidrs());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_masqueSniInitialized) {
+      _masqueSniInitialized = true;
+      if (_protocol.isMasque) {
+        _masqueSni = AppScope.of(context).builder.scannerDomain(masque: true);
+      }
+    }
   }
 
   @override
@@ -253,12 +275,17 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
     try {
       sni = _protocol == ScanProtocol.warp
           ? 'engage.cloudflareclient.com'
-          : builder.scannerDomain(masque: _protocol.isMasque);
+          : _protocol.isMasque
+          ? (_masqueSni?.trim().isNotEmpty == true
+                ? _masqueSni!.trim()
+                : builder.scannerDomain(masque: true))
+          : builder.scannerDomain(masque: false);
       outbound = builder.scannerOutbound(
         protocol: _protocol.wireName,
         mode: _mode,
         domain: sni,
         port: port,
+        masqueSni: _protocol.isMasque ? sni : null,
       );
     } catch (error) {
       setState(() => _error = error.toString());
@@ -284,6 +311,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
     await _events?.cancel();
     setState(() {
       _error = null;
+      _lastError = null;
       _results = const [];
       _selectedResults.clear();
       _completed = 0;
@@ -336,6 +364,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
           _phase = event.type == 'done' ? 'Finished' : 'Stopped';
           _running = false;
           _paused = false;
+          _lastError = event.lastError;
           _results = event.results;
           _selectedResults = {for (final result in event.results) result.ip};
         case 'error':
@@ -456,6 +485,38 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 16,
                 children: [
+                  if (_protocol.isMasque) ...[
+                    _DropdownSetting<ScanProtocol>(
+                      label: 'Transport',
+                      values: const [
+                        ScanProtocol.masqueH2,
+                        ScanProtocol.masqueH3,
+                      ],
+                      value: _protocol,
+                      itemLabel: (value) => value == ScanProtocol.masqueH3
+                          ? 'H3 · QUIC'
+                          : 'H2 · TCP',
+                      enabled: !_running,
+                      onChanged: (value) => setState(() {
+                        _activeProtocol = value;
+                        _mode = value == ScanProtocol.masqueH3
+                            ? 'noise'
+                            : 'fragment';
+                      }),
+                    ),
+                    _DropdownSetting<String>(
+                      label: 'SNI',
+                      values: {
+                        if (_masqueSni != null && _masqueSni!.isNotEmpty)
+                          _masqueSni!,
+                        ...MasqueSettings.sniPresets,
+                      }.toList(),
+                      value: _masqueSni ?? MasqueSettings.defaultSni,
+                      itemLabel: (value) => value,
+                      enabled: !_running,
+                      onChanged: (value) => setState(() => _masqueSni = value),
+                    ),
+                  ],
                   _DropdownSetting<String>(
                     label: 'Mode',
                     values: [
@@ -597,9 +658,22 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
           if (!_running &&
               (_phase == 'Finished' || _phase == 'Stopped') &&
               resultList.isEmpty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
-              child: Text('No candidates passed all attempts.'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  const Text('No candidates passed all attempts.'),
+                  if (_lastError != null && _lastError!.isNotEmpty)
+                    Text(
+                      _lastError!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
             ),
           if (resultList.isNotEmpty) ...[
             SectionHeader('${resultList.length} fastest results'),

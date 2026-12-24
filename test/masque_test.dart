@@ -640,16 +640,55 @@ void main() {
     const d = MasqueSettings();
     expect(d.autoSni, isTrue);
     expect(d.lastWorkingSni, isEmpty);
+    expect(d.lastWorkingEndpoint, isEmpty);
+    expect(
+      MasqueSettings.fallbackEndpoints,
+      contains('162.159.199.1:8095'),
+    );
     final parsed = Profile.fromJson({
-      'masque': {'autoSni': false, 'lastWorkingSni': 'grok.com'},
+      'masque': {
+        'autoSni': false,
+        'lastWorkingSni': 'grok.com',
+        'lastWorkingEndpoint': '162.159.199.1:8095',
+      },
     }).masque;
     expect(parsed.autoSni, isFalse);
     expect(parsed.lastWorkingSni, 'grok.com');
+    expect(parsed.lastWorkingEndpoint, '162.159.199.1:8095');
     final stored = Profile.fromJson({
-      'masque': {'autoSni': false, 'lastWorkingSni': 'grok.com'},
+      'masque': {
+        'autoSni': false,
+        'lastWorkingSni': 'grok.com',
+        'lastWorkingEndpoint': '162.159.199.1:8095',
+      },
     });
     expect(stored.toJson()['masque']['autoSni'], isFalse);
     expect(stored.toJson()['masque']['lastWorkingSni'], 'grok.com');
+    expect(
+      stored.toJson()['masque']['lastWorkingEndpoint'],
+      '162.159.199.1:8095',
+    );
+  });
+
+  test('masqueAutoProbeCandidates respects endpointsOverride and filters IPv6', () {
+    final builder = XrayConfigBuilder(
+      Profile.fromJson(masque({
+        'endpoints': ['162.159.198.2:443'],
+      })),
+      const DeviceSettings(),
+    );
+    final candidates = builder.masqueAutoProbeCandidates(
+      maxPerMode: 4,
+      endpointsOverride: [
+        '162.159.199.1:8095',
+        '[2606:4700:103::1]:443',
+        '162.159.199.1:8095',
+      ],
+    );
+    expect(
+      candidates.map((c) => c.endpoint).toSet(),
+      {'162.159.199.1:8095'},
+    );
   });
 
   test('build with an SNI override uses the override, not the saved SNI', () async {

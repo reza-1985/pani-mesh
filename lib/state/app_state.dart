@@ -851,6 +851,34 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Builds ordered unique endpoint pools for MASQUE Auto-SNI:
+  /// 1. primary: `lastWorkingEndpoint` + user's configured endpoints
+  /// 2. fallback: diverse Cloudflare MASQUE endpoints across other `/24`s & ports
+  ({List<String> primary, List<String> fallback}) _masqueEndpointPools(
+    MasqueSettings masque,
+  ) {
+    final primary = <String>[];
+    final seen = <String>{};
+    void addUnique(List<String> target, String ep) {
+      final v = ep.trim();
+      if (v.isEmpty || !seen.add(v)) return;
+      target.add(v);
+    }
+
+    if (masque.lastWorkingEndpoint.trim().isNotEmpty) {
+      addUnique(primary, masque.lastWorkingEndpoint);
+    }
+    for (final ep in masque.endpoints) {
+      addUnique(primary, ep);
+    }
+
+    final fallback = <String>[];
+    for (final ep in MasqueSettings.fallbackEndpoints) {
+      addUnique(fallback, ep);
+    }
+    return (primary: primary, fallback: fallback);
+  }
+
   Future<void> _runMasqueAutoSni({int? attempt, String? skipSni}) async {
     final masque = profile.masque;
     final isAuto = MasqueSettings.isAuto(masque.sni);
@@ -870,92 +898,172 @@ class AppState extends ChangeNotifier {
       return;
     }
 
-    final probeCandidates = builder.masqueAutoProbeCandidates(maxPerMode: 7);
-    final probeOutbounds = [for (final c in probeCandidates) c.outbound];
-    const probeTimeoutMs = 6000;
+    final pools = _masqueEndpointPools(masque);
+    final primaryCandidates = pools.primary.isNotEmpty
+        ? builder.masqueAutoProbeCandidates(
+            maxPerMode: 8,
+            endpointsOverride: pools.primary,
+          )
+        : const <
+            ({
+              Map<String, dynamic> outbound,
+              String transport,
+              MasqueVariant variant,
+              String endpoint,
+            })
+          >[];
+    final fallbackCandidates = pools.fallback.isNotEmpty
+        ? builder.masqueAutoProbeCandidates(
+            maxPerMode: pools.fallback.length,
+            endpointsOverride: pools.fallback,
+          )
+        : const <
+            ({
+              Map<String, dynamic> outbound,
+              String transport,
+              MasqueVariant variant,
+              String endpoint,
+            })
+          >[];
+    final combinedEndpoints = [...pools.primary, ...pools.fallback];
+    final combinedCandidates = builder.masqueAutoProbeCandidates(
+      maxPerMode: 12,
+      endpointsOverride: combinedEndpoints,
+    );
+
     // On Windows VPN (TUN) mode, creating the Wintun interface and waiting for
     // routes/connectivity check takes several seconds longer than Android or proxy mode.
     final connectTimeout = Platform.isWindows && !proxyMode
         ? const Duration(seconds: 20)
         : const Duration(seconds: 6);
-    final total = candidates.length;
+
+    final fastCount = candidates.length < 2 ? candidates.length : 2;
+    final rescueCount = candidates.length < 6 ? candidates.length : 6;
+    final passes = <({
+      String label,
+      List<String> snis,
+      List<
+        ({
+          Map<String, dynamic> outbound,
+          String transport,
+          MasqueVariant variant,
+          String endpoint,
+        })
+      >
+      probeCandidates,
+      int timeoutMs,
+    })>[
+      if (primaryCandidates.isNotEmpty)
+        (
+          label: 'SNI',
+          snis: candidates.sublist(0, fastCount),
+          probeCandidates: primaryCandidates,
+          timeoutMs: 4500,
+        ),
+      if (fallbackCandidates.isNotEmpty)
+        (
+          label: 'Fallback',
+          snis: candidates.sublist(0, rescueCount),
+          probeCandidates: fallbackCandidates,
+          timeoutMs: 5000,
+        ),
+      (
+        label: 'Deep',
+        snis: candidates.sublist(
+          primaryCandidates.isNotEmpty ? fastCount : 0,
+        ),
+        probeCandidates: combinedCandidates,
+        timeoutMs: 6000,
+      ),
+    ];
 
     String? lastError;
-    for (var i = 0; i < total; i++) {
-      if (_autoSniCancelled) return;
-      final sni = candidates[i];
-      _setAutoSniDetail('SNI ${i + 1}/$total · $sni');
+    for (final pass in passes) {
+      if (pass.snis.isEmpty || pass.probeCandidates.isEmpty) continue;
+      final probeOutbounds = [for (final c in pass.probeCandidates) c.outbound];
+      final total = pass.snis.length;
+      for (var i = 0; i < total; i++) {
+        if (_autoSniCancelled) return;
+        final sni = pass.snis[i];
+        _setAutoSniDetail('${pass.label} ${i + 1}/$total · $sni');
 
-      final ({
-        bool ok,
-        String? sni,
-        int? outboundIndex,
-        int? latencyMs,
-        bool cancelled,
-        String? error,
-      })
-      probe;
-      try {
-        probe = await VpnChannel.probeMasqueSni(
-          outbounds: probeOutbounds,
-          snis: [sni],
-          probeUrl: XrayConfigBuilder.probeUrl,
-          timeoutMs: probeTimeoutMs,
-        );
-      } catch (e) {
-        lastError = e is StateError ? e.message : '$e';
-        continue;
-      }
-
-      if (_autoSniCancelled || probe.cancelled) return;
-      if (!probe.ok || probe.sni == null || probe.sni!.isEmpty) {
-        if (probe.error != null && probe.error!.isNotEmpty) {
-          lastError = probe.error;
+        final ({
+          bool ok,
+          String? sni,
+          int? outboundIndex,
+          int? latencyMs,
+          bool cancelled,
+          String? error,
+        })
+        probe;
+        try {
+          probe = await VpnChannel.probeMasqueSni(
+            outbounds: probeOutbounds,
+            snis: [sni],
+            probeUrl: XrayConfigBuilder.probeUrl,
+            timeoutMs: pass.timeoutMs,
+          );
+        } catch (e) {
+          lastError = e is StateError ? e.message : '$e';
+          continue;
         }
-        continue;
-      }
 
-      final winner = probe.sni!;
-      final idx = probe.outboundIndex ?? 0;
-      String? winningEndpoint;
-      if (idx >= 0 && idx < probeCandidates.length) {
-        final chosen = probeCandidates[idx];
-        winningEndpoint = chosen.endpoint;
-        _storeWinningMasqueMode(chosen.transport, chosen.variant);
-      }
-      _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
-      try {
-        await _start(
-          attempt ?? _attempt,
-          masqueSni: winner,
-          masqueEndpoint: winningEndpoint,
-        );
-      } on _StartCancelled {
-        return;
-      } catch (e) {
-        lastError = e is StateError ? e.message : '$e';
-        continue;
-      }
+        if (_autoSniCancelled || probe.cancelled) return;
+        if (!probe.ok || probe.sni == null || probe.sni!.isEmpty) {
+          if (probe.error != null && probe.error!.isNotEmpty) {
+            lastError = probe.error;
+          }
+          continue;
+        }
 
-      if (await _waitForConnect(connectTimeout)) {
-        _storeWinningSni(winner);
-        _autoSniDetail = null;
-        exitDetail = null;
-        notifyListeners();
-        return;
+        final winner = probe.sni!;
+        final idx = probe.outboundIndex ?? 0;
+        String? winningEndpoint;
+        if (idx >= 0 && idx < pass.probeCandidates.length) {
+          final chosen = pass.probeCandidates[idx];
+          winningEndpoint = chosen.endpoint;
+          _storeWinningMasqueMode(chosen.transport, chosen.variant);
+        }
+        _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
+        try {
+          await _start(
+            attempt ?? _attempt,
+            masqueSni: winner,
+            masqueEndpoint: winningEndpoint,
+          );
+        } on _StartCancelled {
+          return;
+        } catch (e) {
+          lastError = e is StateError ? e.message : '$e';
+          continue;
+        }
+
+        if (await _waitForConnect(connectTimeout)) {
+          _storeWinningSni(winner);
+          if (winningEndpoint != null && winningEndpoint.isNotEmpty) {
+            _storeWinningEndpoint(winningEndpoint);
+          }
+          _autoSniDetail = null;
+          exitDetail = null;
+          notifyListeners();
+          return;
+        }
+        if (_autoSniCancelled) return;
+        lastError = error ?? 'Connection failed';
+        if (status != VpnStatus.disconnected) {
+          await VpnChannel.stop();
+          await _waitForStatus(
+            VpnStatus.disconnected,
+            const Duration(seconds: 5),
+          );
+        }
+        if (_autoSniCancelled) return;
+        status = VpnStatus.connecting;
       }
-      if (_autoSniCancelled) return;
-      lastError = error ?? 'Connection failed';
-      if (status != VpnStatus.disconnected) {
-        await VpnChannel.stop();
-        await _waitForStatus(VpnStatus.disconnected, const Duration(seconds: 5));
-      }
-      if (_autoSniCancelled) return;
-      status = VpnStatus.connecting;
     }
 
     status = VpnStatus.disconnected;
-    error = lastError ?? 'Could not connect with any SNI';
+    error = lastError ?? 'Could not connect with any SNI or endpoint';
     _autoSniDetail = null;
     exitDetail = null;
     notifyListeners();
@@ -1010,6 +1118,15 @@ class AppState extends ChangeNotifier {
       stored = stored.updated('masque.sni', sni);
     }
     _stored = stored;
+    _profile = null;
+    _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
+  }
+
+  /// Remembers the last working MASQUE endpoint (`host:port`) silently so the
+  /// next connect tries it immediately alongside the user's own endpoints.
+  void _storeWinningEndpoint(String endpoint) {
+    if (endpoint == profile.masque.lastWorkingEndpoint) return;
+    _stored = _stored.updated('masque.lastWorkingEndpoint', endpoint);
     _profile = null;
     _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
   }
