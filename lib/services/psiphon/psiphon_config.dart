@@ -25,6 +25,11 @@ Map<String, dynamic> buildPsiphonConfig({
     config.remove('UpstreamProxyURL');
   } else {
     config['UpstreamProxyURL'] = 'socks5://127.0.0.1:$exitUpstreamPort';
+    // Cap parallel Psiphon handshakes when chained over an upstream tunnel
+    // (e.g. MASQUE on mobile data) so tactics' default 50-connection burst does
+    // not reset the underlying tunnel.
+    config['ConnectionWorkerPoolSize'] = 8;
+    config['ConnectionWorkerPoolMaxSize'] = 8;
   }
   return config;
 }

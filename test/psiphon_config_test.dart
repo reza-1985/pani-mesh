@@ -53,6 +53,19 @@ void main() {
       extra: {'UpstreamProxyURL': 'socks5://127.0.0.1:2'},
     );
     expect(config.containsKey('UpstreamProxyURL'), isFalse);
+    expect(config.containsKey('ConnectionWorkerPoolMaxSize'), isFalse);
+  });
+
+  test('chained Psiphon caps worker pool size to avoid resetting tunnel', () {
+    final config = buildPsiphonConfig(
+      base: base,
+      dataDir: '/data/psiphon',
+      region: '',
+      direct: false,
+      clientPlatform: 'Android_BPB',
+    );
+    expect(config['ConnectionWorkerPoolSize'], 8);
+    expect(config['ConnectionWorkerPoolMaxSize'], 8);
   });
 
   test('does not change what it is given', () {

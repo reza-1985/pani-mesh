@@ -899,9 +899,38 @@ class AppState extends ChangeNotifier {
     }
 
     final pools = _masqueEndpointPools(masque);
+    final savedVariant = XrayConfigBuilder.masqueVariantOf(device);
+    final lastEp = masque.lastWorkingEndpoint.trim();
+    final lastSni = isAuto ? masque.lastWorkingSni.trim() : masque.sni.trim();
+    final canFastPath =
+        lastEp.isNotEmpty &&
+        lastSni.isNotEmpty &&
+        lastSni != MasqueSettings.sniAuto &&
+        (skipSni == null || skipSni.isEmpty || skipSni != lastSni);
+    final fastCandidates = canFastPath
+        ? builder
+              .masqueAutoProbeCandidates(
+                maxPerMode: 1,
+                endpointsOverride: [lastEp],
+              )
+              .where(
+                (c) =>
+                    c.transport == masque.transport &&
+                    c.variant == savedVariant,
+              )
+              .toList()
+        : const <
+            ({
+              Map<String, dynamic> outbound,
+              String transport,
+              MasqueVariant variant,
+              String endpoint,
+            })
+          >[];
+
     final primaryCandidates = pools.primary.isNotEmpty
         ? builder.masqueAutoProbeCandidates(
-            maxPerMode: 8,
+            maxPerMode: 4,
             endpointsOverride: pools.primary,
           )
         : const <
@@ -912,10 +941,25 @@ class AppState extends ChangeNotifier {
               String endpoint,
             })
           >[];
-    final fallbackCandidates = pools.fallback.isNotEmpty
+    final fallbackFirst = pools.fallback.take(6).toList();
+    final fallbackRest = pools.fallback.skip(6).toList();
+    final fallbackFirstCandidates = fallbackFirst.isNotEmpty
         ? builder.masqueAutoProbeCandidates(
-            maxPerMode: pools.fallback.length,
-            endpointsOverride: pools.fallback,
+            maxPerMode: fallbackFirst.length,
+            endpointsOverride: fallbackFirst,
+          )
+        : const <
+            ({
+              Map<String, dynamic> outbound,
+              String transport,
+              MasqueVariant variant,
+              String endpoint,
+            })
+          >[];
+    final fallbackRestCandidates = fallbackRest.isNotEmpty
+        ? builder.masqueAutoProbeCandidates(
+            maxPerMode: fallbackRest.length,
+            endpointsOverride: fallbackRest,
           )
         : const <
             ({
@@ -927,7 +971,7 @@ class AppState extends ChangeNotifier {
           >[];
     final combinedEndpoints = [...pools.primary, ...pools.fallback];
     final combinedCandidates = builder.masqueAutoProbeCandidates(
-      maxPerMode: 12,
+      maxPerMode: 6,
       endpointsOverride: combinedEndpoints,
     );
 
@@ -938,7 +982,7 @@ class AppState extends ChangeNotifier {
         : const Duration(seconds: 6);
 
     final fastCount = candidates.length < 2 ? candidates.length : 2;
-    final rescueCount = candidates.length < 6 ? candidates.length : 6;
+    final rescueCount = candidates.length < 4 ? candidates.length : 4;
     final passes = <({
       String label,
       List<String> snis,
@@ -953,19 +997,33 @@ class AppState extends ChangeNotifier {
       probeCandidates,
       int timeoutMs,
     })>[
+      if (fastCandidates.isNotEmpty)
+        (
+          label: 'Fast',
+          snis: [lastSni],
+          probeCandidates: fastCandidates,
+          timeoutMs: 3500,
+        ),
       if (primaryCandidates.isNotEmpty)
         (
           label: 'SNI',
           snis: candidates.sublist(0, fastCount),
           probeCandidates: primaryCandidates,
-          timeoutMs: 4500,
+          timeoutMs: 4000,
         ),
-      if (fallbackCandidates.isNotEmpty)
+      if (fallbackFirstCandidates.isNotEmpty)
         (
           label: 'Fallback',
           snis: candidates.sublist(0, rescueCount),
-          probeCandidates: fallbackCandidates,
-          timeoutMs: 5000,
+          probeCandidates: fallbackFirstCandidates,
+          timeoutMs: 4500,
+        ),
+      if (fallbackRestCandidates.isNotEmpty)
+        (
+          label: 'Fallback+',
+          snis: candidates.sublist(0, rescueCount),
+          probeCandidates: fallbackRestCandidates,
+          timeoutMs: 4500,
         ),
       (
         label: 'Deep',
@@ -973,7 +1031,7 @@ class AppState extends ChangeNotifier {
           primaryCandidates.isNotEmpty ? fastCount : 0,
         ),
         probeCandidates: combinedCandidates,
-        timeoutMs: 6000,
+        timeoutMs: 5500,
       ),
     ];
 
