@@ -56,6 +56,8 @@ Name: "{autodesktop}\Pani Mesh"; Filename: "{sys}\schtasks.exe"; Parameters: "/R
 ; Create a highest-privilege scheduled task once during setup so launching Pani Mesh
 ; from its Desktop/Start Menu shortcut never asks for manual "Run as administrator".
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /TN ""PaniMesh"" /TR ""\""{app}\pani-mesh.exe\"""" /SC ONCE /ST 00:00 /RL HIGHEST /F"; Flags: runhidden waituntilterminated
+; Allow launching and staying alive on laptop battery, and disable the 72h execution limit.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Set-ScheduledTask -TaskName 'PaniMesh' -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew)"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN ""PaniMesh"""; Description: "{cm:LaunchProgram,Pani Mesh}"; Flags: nowait postinstall skipifsilent runhidden
 
 [UninstallRun]
