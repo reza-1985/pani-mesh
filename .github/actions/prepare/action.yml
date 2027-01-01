@@ -32,7 +32,7 @@ runs:
     # Create empty tor assets directory so pubspec.yaml's asset entry stays valid without bundling Tor.
     - name: Prepare empty tor asset placeholder
       shell: bash
-      run: mkdir -p assets/tor && echo '{}' > assets/tor/bridges.json
+      run: mkdir -p assets/tor && touch assets/tor/README.txt
 
     - name: Minify worker
       shell: bash

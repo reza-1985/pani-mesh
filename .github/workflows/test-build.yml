@@ -72,7 +72,7 @@ jobs:
         run: python3 scripts/fetch_geo.py
 
       - name: Prepare empty tor asset placeholder
-        run: mkdir -p assets/tor && echo '{}' > assets/tor/bridges.json
+        run: mkdir -p assets/tor && touch assets/tor/README.txt
 
       - name: Minify worker
         working-directory: worker
