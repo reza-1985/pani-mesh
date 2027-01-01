@@ -656,7 +656,7 @@ class _DesktopLocationCard extends StatelessWidget {
                 );
               },
         child: Container(
-          height: 76,
+          constraints: const BoxConstraints(minHeight: 84),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: cardBg,
@@ -788,7 +788,7 @@ class _DesktopThroughputCard extends StatelessWidget {
     }
 
     return Container(
-      height: 76,
+      constraints: const BoxConstraints(minHeight: 84),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: cardBg,
