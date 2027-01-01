@@ -320,8 +320,10 @@ void main() {
         'routeOnly': true,
         'destOverride': ['http', 'tls'],
       });
-      expect(tun['settings'], {
-        'name': 'Pani Mesh',
+      final settings = tun['settings'] as Map;
+      expect(settings['name'], matches(RegExp(r'^PaniMesh-[0-9a-f]{8}$')));
+      expect(settings, {
+        'name': settings['name'],
         'MTU': 1500,
         'gateway': ['10.0.0.1/16'],
         'dns': ['1.1.1.1'],

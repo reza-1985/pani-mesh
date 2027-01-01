@@ -29,7 +29,7 @@ UninstallDisplayIcon={app}\pani-mesh.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 #if MyAppArch == "arm64"
 ArchitecturesInstallIn64BitMode=arm64
@@ -63,4 +63,18 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN ""PaniMesh"""; Description
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM pani-mesh.exe /T"; Flags: runhidden; RunOnceId: "KillPaniMesh"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM bpb-core.exe /T"; Flags: runhidden; RunOnceId: "KillPaniMeshCore"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM bpb-psiphon.exe /T"; Flags: runhidden; RunOnceId: "KillPaniMeshPsiphon"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PaniMesh"" /F"; Flags: runhidden; RunOnceId: "DeletePaniMeshTask"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  { Force-close running Pani Mesh (including system tray) and its helper processes before replacing files. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM pani-mesh.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM bpb-core.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM bpb-psiphon.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+  Result := '';
+end;

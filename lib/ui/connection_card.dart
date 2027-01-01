@@ -24,18 +24,11 @@ class ConnectionCard extends StatelessWidget {
   /// UDP; the chain proxy depends on its protocol ([ChainInfo.carries]).
   static List<String> _transports(
     ExitNode node,
-    ConnectionMode mode, {
-    required ChainProxy? chain,
-  }) => switch (node) {
-    ExitNode.worker => switch (mode) {
-      ConnectionMode.worker => const ['TCP'],
-      ConnectionMode.ssh => const ['TCP'],
-      ConnectionMode.warp || ConnectionMode.masque => const ['TCP', 'UDP'],
-      _ => const [],
-    },
-    ExitNode.chain =>
-      chain == null ? const [] : ChainInfo.of(chain.link)?.carries ?? const [],
+    ConnectionMode mode,
+  ) => switch (node) {
+    ExitNode.worker => const ['TCP', 'UDP'],
     ExitNode.psiphon => const ['TCP', 'UDP'],
+    ExitNode.chain => const [],
     ExitNode.tor => const ['TCP'],
   };
 
@@ -48,26 +41,11 @@ class ConnectionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final exit = state.exitNode;
-    final isServerlessDns =
-        state.mode == ConnectionMode.serverless &&
-        state.serverlessMode == ServerlessMode.dns;
-    // The standalone Psiphon and Tor types have no exit node to choose: only region can change.
-    final hasExitNode =
-        state.mode != ConnectionMode.psiphon &&
-        state.mode != ConnectionMode.tor &&
-        !isServerlessDns;
-    final nodes = switch (state.mode) {
-      ConnectionMode.serverless =>
-        state.serverlessMode == ServerlessMode.domainFronting
-            ? [ExitNode.worker, ExitNode.psiphon]
-            : [ExitNode.worker, ExitNode.psiphon, ExitNode.tor],
-      // The chain proxy is an exit node once there's one the type can carry (Settings → Chain proxies).
-      _ => [
-        for (final n in ExitNode.values)
-          if (n != ExitNode.chain || state.usableChains.isNotEmpty) n,
-      ],
-    };
-    final chain = state.exitChain;
+    // Standalone Psiphon has no exit node selector: only region can change.
+    final hasExitNode = state.mode == ConnectionMode.masque;
+    final nodes = const [ExitNode.worker, ExitNode.psiphon];
+    final showRegion =
+        state.mode == ConnectionMode.psiphon || exit == ExitNode.psiphon;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12),
@@ -85,12 +63,8 @@ class ConnectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _Row(
-              icon: Symbols.category_rounded,
-              label: 'Connection',
-              selector: _TypeSelector(),
-            ),
-            // The variant (Worker, WARP, MASQUE), Serverless's mode or Tor's bridges.
+            // Single primary mode (MASQUE); hide the redundant Connection type row.
+            // The variant (Normal / Obfuscated).
             AnimatedSize(
               duration: _rowAnimation,
               curve: Curves.easeInOut,
@@ -133,7 +107,7 @@ class ConnectionCard extends StatelessWidget {
                           ExitNode.psiphon => 'Psiphon',
                           ExitNode.tor => 'Tor',
                         },
-                        badges: (n) => _transports(n, state.mode, chain: chain),
+                        badges: (n) => _transports(n, state.mode),
                         onSelected: state.setExitNode,
                         enabled: !state.isBusy && nodes.length > 1,
                       ),
@@ -144,9 +118,7 @@ class ConnectionCard extends StatelessWidget {
               duration: _rowAnimation,
               curve: Curves.easeInOut,
               alignment: Alignment.topCenter,
-              child:
-                  !isServerlessDns &&
-                      (exit == ExitNode.psiphon || exit == ExitNode.tor)
+              child: showRegion
                   ? _Row(
                       icon: Symbols.location_on_rounded,
                       label: 'Region',
@@ -163,27 +135,7 @@ class ConnectionCard extends StatelessWidget {
                     )
                   : const SizedBox(width: double.infinity),
             ),
-            // The chain proxy this type exits through: names, with their tags in the open menu.
-            AnimatedSize(
-              duration: _rowAnimation,
-              curve: Curves.easeInOut,
-              alignment: Alignment.topCenter,
-              child: exit == ExitNode.chain && chain != null
-                  ? _Row(
-                      icon: Symbols.link_rounded,
-                      label: 'Chain',
-                      selector: ChipMenu(
-                        values: state.usableChains,
-                        selected: chain,
-                        label: (c) => c.name,
-                        subtitleBadges: (c) =>
-                            ChainInfo.of(c.link)?.tags ?? const [],
-                        onSelected: state.setExitChain,
-                        enabled: !state.isBusy && state.usableChains.length > 1,
-                      ),
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
+            // Chain proxies are hidden in the decluttered MASQUE + Psiphon UI.
           ],
         ),
       ),
@@ -317,8 +269,7 @@ class _MasqueSniSelector extends StatelessWidget {
     final state = AppScope.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final raw = state.profile.masque.sni;
-    final label = raw.isEmpty || MasqueSettings.isAuto(raw) ? 'Auto' : raw;
+    final label = state.activeMasqueSniLabel;
     final enabled = !state.isBusy;
 
     return Material(

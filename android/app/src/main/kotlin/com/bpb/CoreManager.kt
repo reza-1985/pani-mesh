@@ -134,7 +134,7 @@ object CoreManager {
         mainHandler.post { listeners.forEach { it.onStateChanged(s, e) } }
     }
 
-    private val GEO_FILES = listOf("geoip.dat", "geosite.dat", "tor_geoip", "tor_geoip6")
+    private val GEO_FILES = listOf("geoip.dat", "geosite.dat")
 
     /**
      * Points Xray at filesDir for geoip.dat / geosite.dat. Xray reads them from

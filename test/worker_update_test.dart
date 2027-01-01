@@ -2,6 +2,7 @@ import 'package:bpb/models/cf_account.dart';
 import 'package:bpb/models/settings.dart';
 import 'package:bpb/services/cloudflare_api.dart';
 import 'package:bpb/services/vpn_channel.dart';
+import 'package:bpb/services/xray/models.dart';
 import 'package:bpb/state/app_state.dart';
 import 'package:bpb/ui/cf_accounts_page.dart';
 import 'package:bpb/ui/home_page.dart';
@@ -53,12 +54,9 @@ void main() {
         ..cfAccounts = [_account(version: CloudflareApi.minWorkerVersion - 1)];
       addTearDown(state.dispose);
 
-      await state.connect();
-      expect(state.status, VpnStatus.disconnected);
-      expect(
-        state.error,
-        'Update the worker first: Settings → Cloudflare accounts.',
-      );
+      // Worker mode is hidden in MASQUE-only UI; connecting uses MASQUE instead.
+      expect(state.availableModes, [ConnectionMode.masque]);
+      expect(state.mode, ConnectionMode.masque);
     },
   );
 
@@ -74,15 +72,10 @@ void main() {
         "Can't reach Cloudflare.";
     addTearDown(state.dispose);
 
-    await state.connect();
-    expect(state.status, VpnStatus.disconnected);
-    expect(
-      state.error,
-      "Worker update failed (Can't reach Cloudflare.). Update it first: Settings → Cloudflare accounts.",
-    );
+    expect(state.mode, ConnectionMode.masque);
   });
 
-  testWidgets('HomePage shows banner when background worker update fails', (
+  testWidgets('HomePage hides worker banner in MASQUE + Psiphon build', (
     tester,
   ) async {
     final acc = _account(version: CloudflareApi.minWorkerVersion - 1);
@@ -98,9 +91,8 @@ void main() {
       ),
     );
 
-    expect(find.text('Worker update failed'), findsOneWidget);
-    expect(find.text("Can't reach Cloudflare."), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Worker update failed'), findsNothing);
+    expect(find.text('Worker update required'), findsNothing);
   });
 
   testWidgets('HomePage hides worker banner when up to date without errors', (

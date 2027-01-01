@@ -21,6 +21,7 @@ import '../services/cloudflare_client.dart';
 import '../services/my_ip.dart';
 import '../services/net_errors.dart';
 import '../services/tor_bridges.dart';
+import '../services/announcements.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
 import '../services/warp.dart';
@@ -201,51 +202,46 @@ class AppState extends ChangeNotifier {
   bool _autoUpdateChecked = false;
   bool _autoUpdateChecking = false;
 
+  /// Remote in-app announcement fetched from `.github/announcements.json`.
+  Announcement? activeAnnouncement;
+  final Set<String> _shownAnnouncements = {};
+  bool _announcementsChecked = false;
+  static const _kAnnouncementSeen = 'announcement_seen';
+  static const _kAnnouncementAck = 'announcement_ack';
+
   bool get isConnected => status == VpnStatus.connected;
   bool get isBusy =>
       status == VpnStatus.connecting || status == VpnStatus.disconnecting;
 
   // region connection type
 
-  /// The connection types that can be used: Worker with an account that has both deployments,
-  /// WARP / MASQUE once registered, SSH when configured; Psiphon, Tor and Serverless always.
-  List<ConnectionMode> get availableModes => [
-    for (final m in const [
-      ConnectionMode.worker,
-      ConnectionMode.masque,
-      ConnectionMode.warp,
-      ConnectionMode.psiphon,
-      ConnectionMode.tor,
-      ConnectionMode.ssh,
-      ConnectionMode.serverless,
-    ])
-      if (switch (m) {
-        ConnectionMode.worker => deployments.isNotEmpty,
-        ConnectionMode.warp => true,
-        ConnectionMode.masque => true,
-        ConnectionMode.ssh => profile.ssh.isConfigured,
-        ConnectionMode.serverless => device.showServerless,
-        _ => true,
-      })
-        m,
-  ];
+  /// Only MASQUE is exposed as a top-level mode; Psiphon stays available as
+  /// the Exit Node chained over MASQUE.
+  List<ConnectionMode> get availableModes => const [ConnectionMode.masque];
 
-  /// The chosen type, or the first available one when it can't be used (yet).
+  /// The chosen type, or MASQUE when the saved type is no longer exposed.
   ConnectionMode get mode {
     final chosen =
         ConnectionMode.values.asNameMap()[device.connectionType] ??
-        ConnectionMode.worker;
+        ConnectionMode.masque;
     final available = availableModes;
     return available.contains(chosen) ? chosen : available.first;
   }
 
-  /// Types with a Mode row on the home page: Worker's and WARP's variant, Serverless's mode or
-  /// Tor's bridge.
-  bool get hasModeOption =>
-      mode.hasVariants ||
-      mode == ConnectionMode.masque ||
-      mode == ConnectionMode.serverless ||
-      mode == ConnectionMode.tor;
+  /// Display label for MASQUE SNI, showing the resolved winner while on Auto.
+  String get activeMasqueSniLabel {
+    final raw = profile.masque.sni.trim();
+    if (raw.isEmpty || MasqueSettings.isAuto(raw)) {
+      final last = profile.masque.lastWorkingSni.trim();
+      return (last.isNotEmpty && !MasqueSettings.isAuto(last))
+          ? 'Auto · $last'
+          : 'Auto';
+    }
+    return raw;
+  }
+
+  /// Only MASQUE exposes a Mode row (H2/H3/Auto).
+  bool get hasModeOption => mode == ConnectionMode.masque;
 
   /// The current type's variant (Worker and WARP; [ConnectionVariant.normal] for the others).
   ConnectionVariant get variant {
@@ -301,9 +297,11 @@ class AppState extends ChangeNotifier {
 
   void setAppMode(AppMode value) => write('device.appMode', value.name);
 
-  /// The exit node in use with the current type (chosen per type; Serverless has no chain proxy).
-  ExitNode get exitNode =>
-      XrayConfigBuilder.exitFor(mode, device, profile.chains);
+  /// The exit node in use with the current type (only Default or Psiphon are exposed).
+  ExitNode get exitNode {
+    final raw = XrayConfigBuilder.exitFor(mode, device, profile.chains);
+    return raw == ExitNode.psiphon ? ExitNode.psiphon : ExitNode.worker;
+  }
 
   void setExitNode(ExitNode value) =>
       write('device.exit.nodes.${mode.name}', value.name);
@@ -417,7 +415,10 @@ class AppState extends ChangeNotifier {
     );
     _updateTimer = Timer(
       const Duration(seconds: 5),
-      () => unawaited(checkForUpdateSilently()),
+      () {
+        unawaited(checkForUpdateSilently());
+        unawaited(checkAnnouncementsSilently());
+      },
     );
   }
 
@@ -1002,28 +1003,28 @@ class AppState extends ChangeNotifier {
           label: 'Fast',
           snis: [lastSni],
           probeCandidates: fastCandidates,
-          timeoutMs: 3500,
+          timeoutMs: 4500,
+        ),
+      if (fallbackFirstCandidates.isNotEmpty)
+        (
+          label: 'PattNG',
+          snis: candidates.sublist(0, rescueCount),
+          probeCandidates: fallbackFirstCandidates,
+          timeoutMs: 5500,
         ),
       if (primaryCandidates.isNotEmpty)
         (
           label: 'SNI',
           snis: candidates.sublist(0, fastCount),
           probeCandidates: primaryCandidates,
-          timeoutMs: 4000,
-        ),
-      if (fallbackFirstCandidates.isNotEmpty)
-        (
-          label: 'Fallback',
-          snis: candidates.sublist(0, rescueCount),
-          probeCandidates: fallbackFirstCandidates,
-          timeoutMs: 4500,
+          timeoutMs: 5000,
         ),
       if (fallbackRestCandidates.isNotEmpty)
         (
-          label: 'Fallback+',
+          label: 'Fallback',
           snis: candidates.sublist(0, rescueCount),
           probeCandidates: fallbackRestCandidates,
-          timeoutMs: 4500,
+          timeoutMs: 5500,
         ),
       (
         label: 'Deep',
@@ -1031,7 +1032,7 @@ class AppState extends ChangeNotifier {
           primaryCandidates.isNotEmpty ? fastCount : 0,
         ),
         probeCandidates: combinedCandidates,
-        timeoutMs: 5500,
+        timeoutMs: 6000,
       ),
     ];
 
@@ -1039,11 +1040,19 @@ class AppState extends ChangeNotifier {
     for (final pass in passes) {
       if (pass.snis.isEmpty || pass.probeCandidates.isEmpty) continue;
       final probeOutbounds = [for (final c in pass.probeCandidates) c.outbound];
+      // Probe up to 3 SNIs in parallel per batch (except single-SNI Fast pass)
+      // so weak/blocked names do not stall the user for minutes.
+      final batchSize = pass.snis.length <= 1 ? 1 : 3;
       final total = pass.snis.length;
-      for (var i = 0; i < total; i++) {
+      for (var i = 0; i < total; i += batchSize) {
         if (_autoSniCancelled) return;
-        final sni = pass.snis[i];
-        _setAutoSniDetail('${pass.label} ${i + 1}/$total · $sni');
+        final end = (i + batchSize < total) ? i + batchSize : total;
+        final batch = pass.snis.sublist(i, end);
+        _setAutoSniDetail(
+          batch.length == 1
+              ? '${pass.label} ${i + 1}/$total · ${batch.first}'
+              : '${pass.label} ${i + 1}-$end/$total · ${batch.first}…',
+        );
 
         final ({
           bool ok,
@@ -1057,7 +1066,7 @@ class AppState extends ChangeNotifier {
         try {
           probe = await VpnChannel.probeMasqueSni(
             outbounds: probeOutbounds,
-            snis: [sni],
+            snis: batch,
             probeUrl: XrayConfigBuilder.probeUrl,
             timeoutMs: pass.timeoutMs,
           );
@@ -1082,7 +1091,7 @@ class AppState extends ChangeNotifier {
           winningEndpoint = chosen.endpoint;
           _storeWinningMasqueMode(chosen.transport, chosen.variant);
         }
-        _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
+        _setAutoSniDetail('Connecting · $winner');
         try {
           await _start(
             attempt ?? _attempt,
@@ -1163,21 +1172,14 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Remembers a working SNI and makes it the shown SNI in settings, so the
-  /// settings page always shows the SNI that actually connected. Not a
-  /// setting the user changed, so it doesn't flag "reconnect needed" like
-  /// [write] does.
+  /// Remembers the winning SNI from Auto-SNI without overwriting `masque.sni`
+  /// when the user chose Auto, so the chip can show `Auto · <winner>`.
   void _storeWinningSni(String sni) {
-    var stored = _stored;
-    if (sni != profile.masque.lastWorkingSni) {
-      stored = stored.updated('masque.lastWorkingSni', sni);
-    }
-    if (sni != profile.masque.sni) {
-      stored = stored.updated('masque.sni', sni);
-    }
-    _stored = stored;
+    if (sni == profile.masque.lastWorkingSni) return;
+    _stored = _stored.updated('masque.lastWorkingSni', sni);
     _profile = null;
     _prefs.setString(_kProfile, jsonEncode(_stored.toSparseJson()));
+    notifyListeners();
   }
 
   /// Remembers the last working MASQUE endpoint (`host:port`) silently so the
@@ -1401,6 +1403,85 @@ class AppState extends ChangeNotifier {
 
   void markUpdateDialogShown() {
     updateDialogShown = true;
+  }
+
+  /// Fetches remote announcements quietly and surfaces the highest-priority
+  /// eligible notice once per launch/revision.
+  Future<void> checkAnnouncementsSilently() async {
+    if (_announcementsChecked) return;
+    _announcementsChecked = true;
+    final client = proxiedClient(isConnected ? LocalProxy.port : null);
+    try {
+      final info = await VpnChannel.appInfo();
+      final items = await AnnouncementFetcher(client).fetch();
+      final seen = _decodeIntMap(_prefs.getString(_kAnnouncementSeen));
+      final ack = _decodeIntMap(_prefs.getString(_kAnnouncementAck));
+      final now = DateTime.now();
+      final eligible = items
+          .where(
+            (a) =>
+                a.isEligible(
+                  os: Platform.operatingSystem,
+                  version: info.version,
+                  now: now,
+                ) &&
+                !_shownAnnouncements.contains(a.key) &&
+                switch (a.mode) {
+                  'once' => seen[a.id] != a.revision,
+                  'until_acknowledged' => ack[a.id] != a.revision,
+                  _ => true,
+                },
+          )
+          .toList()
+        ..sort((a, b) {
+          final p = b.priority.compareTo(a.priority);
+          return p != 0 ? p : a.id.compareTo(b.id);
+        });
+      if (eligible.isNotEmpty) {
+        activeAnnouncement = eligible.first;
+        notifyListeners();
+      }
+    } catch (_) {
+      _announcementsChecked = false;
+    } finally {
+      client.close();
+    }
+  }
+
+  void markAnnouncementPresented(Announcement item) {
+    _shownAnnouncements.add(item.key);
+    if (activeAnnouncement?.key == item.key) {
+      activeAnnouncement = null;
+    }
+    if (item.mode == 'once') {
+      final seen = _decodeIntMap(_prefs.getString(_kAnnouncementSeen));
+      seen[item.id] = item.revision;
+      _prefs.setString(_kAnnouncementSeen, jsonEncode(seen));
+    }
+  }
+
+  void acknowledgeAnnouncement(Announcement item) {
+    markAnnouncementPresented(item);
+    if (item.mode == 'until_acknowledged') {
+      final ack = _decodeIntMap(_prefs.getString(_kAnnouncementAck));
+      ack[item.id] = item.revision;
+      _prefs.setString(_kAnnouncementAck, jsonEncode(ack));
+    }
+    notifyListeners();
+  }
+
+  static Map<String, int> _decodeIntMap(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final e in decoded.entries)
+          if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return {};
+    }
   }
 
   /// Replaces Xray's geo files with the latest Iran-v2ray-rules release's, through the tunnel

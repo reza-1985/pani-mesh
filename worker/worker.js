@@ -442,6 +442,6 @@ function parseHostPort(input, defaultPort = 443) {
     if (!url.hostname) throw new Error(`Invalid host:port: ${input}`);
     return {
         host: url.hostname,
-        port: url.port ? Number(u.port) : defaultPort,
+        port: url.port ? Number(url.port) : defaultPort,
     };
 }

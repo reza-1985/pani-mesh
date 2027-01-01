@@ -42,6 +42,95 @@ Future<void> askAdmin(BuildContext context, AppState state) async {
   if (yes == true) await state.restartAsAdmin();
 }
 
+/// Reusable animated Pani Mesh orb button used by both mobile [StatusCard]
+/// and the symmetrical Windows desktop layout.
+class PaniOrbButton extends StatefulWidget {
+  const PaniOrbButton({
+    super.key,
+    required this.status,
+    required this.busy,
+    required this.onTap,
+    this.size = 286,
+  });
+
+  final VpnStatus status;
+  final bool busy;
+  final VoidCallback? onTap;
+  final double size;
+
+  @override
+  State<PaniOrbButton> createState() => _PaniOrbButtonState();
+}
+
+class _PaniOrbButtonState extends State<PaniOrbButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 2),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(PaniOrbButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.status != widget.status) _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final status = widget.status;
+    if (status == VpnStatus.disconnected) {
+      if (_animController.isAnimating) _animController.stop();
+      return;
+    }
+    final targetDuration =
+        (status == VpnStatus.connecting || status == VpnStatus.disconnecting)
+        ? const Duration(milliseconds: 19800)
+        : const Duration(seconds: 156);
+    if (_animController.duration != targetDuration) {
+      final saved = _animController.value;
+      _animController.duration = targetDuration;
+      _animController.forward(from: saved).then((_) {
+        if (mounted &&
+            widget.status != VpnStatus.disconnected &&
+            _animController.duration == targetDuration &&
+            !_animController.isAnimating) {
+          _animController.repeat();
+        }
+      });
+    } else if (!_animController.isAnimating) {
+      _animController.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: _PowerButton(
+          status: widget.status,
+          animation: _animController,
+          busy: widget.busy,
+          onTap: widget.onTap,
+        ),
+      ),
+    );
+  }
+}
+
 class StatusCard extends StatefulWidget {
   const StatusCard({super.key});
 
@@ -150,7 +239,7 @@ _animController.dispose();
         children: [
           _PowerButton(
             status: status,
-animation: _animController,
+            animation: _animController,
             busy: busy,
             onTap: status == VpnStatus.disconnecting ? null : state.toggle, // busy ? null : state.toggle,
           ),
@@ -330,24 +419,18 @@ final Animation<double> animation;
                           alignment: Alignment.center,
                           children: [
                             AnimatedOpacity(
-                              duration: const Duration(milliseconds: 400),
+                              duration: const Duration(milliseconds: 350),
                               opacity: status == VpnStatus.connected
                                   ? 0.96
                                   : (status == VpnStatus.connecting ||
                                             status == VpnStatus.disconnecting
-                                        ? 0.24
-                                        : 0.11),
-                              child: AnimatedScale(
-                                duration: const Duration(milliseconds: 450),
-                                scale: status == VpnStatus.connected
-                                    ? 1.04
-                                    : 0.96,
-                                child: Image.asset(
-                                  'assets/icons/pani_face_only.png',
-                                  width: 120,
-                                  height: 120,
-                                  fit: BoxFit.contain,
-                                ),
+                                        ? 0.42
+                                        : 0.14),
+                              child: Image.asset(
+                                'assets/icons/pani_face_only.png',
+                                width: 120,
+                                height: 120,
+                                fit: BoxFit.contain,
                               ),
                             ),
                             AnimatedOpacity(

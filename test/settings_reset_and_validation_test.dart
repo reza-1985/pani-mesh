@@ -126,20 +126,6 @@ void main() {
 
   for (final scenario in [
     (
-      path: 'vless.cleanIps',
-      invalid: 'example.com\n2606:4700::1',
-      message: 'Add at least one IPv4 address',
-      valid: 'example.com\n104.16.1.1',
-      expected: ['example.com', '104.16.1.1'],
-    ),
-    (
-      path: 'warp.endpoints',
-      invalid: '162.159.192.1:2408\n[2606:4700::1]:2408',
-      message: 'Add at least two IPv4 endpoints',
-      valid: '162.159.192.1:2408\n162.159.192.2:2408',
-      expected: ['162.159.192.1:2408', '162.159.192.2:2408'],
-    ),
-    (
       path: 'masque.endpoints',
       invalid: '162.159.198.1:443\nexample.com:443',
       message: 'Add at least two IPv4 endpoints',

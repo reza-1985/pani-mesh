@@ -17,8 +17,23 @@ class CountryFlag extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => cf.CountryFlag.fromCountryCode(
-    countryCode.toUpperCase(),
-    theme: cf.ImageTheme(width: width, height: height, shape: shape),
-  );
+  Widget build(BuildContext context) {
+    final code = countryCode.toUpperCase();
+    if (code == 'IR') {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: Image.asset(
+          'assets/flags/ir.png',
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+        ),
+      );
+    }
+    return cf.CountryFlag.fromCountryCode(
+      code,
+      theme: cf.ImageTheme(width: width, height: height, shape: shape),
+    );
+  }
 }

@@ -445,19 +445,26 @@ void main() {
     }
   });
 
-  test('SNI presets: 31 unique domains, diverse first batch, Cloudflare not first', () {
+  test('SNI presets: unique domains led by PattNG/PaniVPN priority list, Cloudflare not first', () {
     final presets = MasqueSettings.sniPresets;
-    expect(presets.length, 31);
+    expect(presets.length, 34);
     expect(presets.toSet().length, presets.length);
+    expect(presets.first, 'chatgpt.com');
     expect(presets.first, isNot(MasqueSettings.defaultSni));
     expect(presets, contains(MasqueSettings.defaultSni));
     expect(presets, contains('www.chess.com'));
-    // First parallel batch of 5 spans distinct families (no Cloudflare, at most 1 ChatGPT).
-    final firstBatch = presets.take(5).toList();
-    expect(firstBatch, isNot(contains(MasqueSettings.defaultSni)));
+    // First candidates come from PattNG / PaniVPN's priority list.
     expect(
-      firstBatch.where((s) => s.contains('chatgpt') || s.contains('openai')),
-      hasLength(1),
+      presets.take(7).toList(),
+      [
+        'chatgpt.com',
+        'openai.com',
+        'android.chat.openai.com',
+        'www.chess.com',
+        'grok.com',
+        'nodejs.org',
+        'hubspot.com',
+      ],
     );
     expect(
       presets,
