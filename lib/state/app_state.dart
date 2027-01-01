@@ -208,6 +208,8 @@ class AppState extends ChangeNotifier {
   bool _announcementsChecked = false;
   static const _kAnnouncementSeen = 'announcement_seen';
   static const _kAnnouncementAck = 'announcement_ack';
+  static const _kMasqueProfiles = 'masque_network_profiles';
+  static const _profileMaxFailures = 2;
 
   bool get isConnected => status == VpnStatus.connected;
   bool get isBusy =>
@@ -880,13 +882,82 @@ class AppState extends ChangeNotifier {
     return (primary: primary, fallback: fallback);
   }
 
+  /// Reads all saved per-network MASQUE profiles from SharedPreferences.
+  Map<String, Map<String, dynamic>> _readNetworkProfiles() {
+    final raw = _prefs.getString(_kMasqueProfiles);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final e in decoded.entries)
+          if (e.key is String && e.value is Map)
+            e.key as String: Map<String, dynamic>.from(e.value as Map),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  void _saveNetworkProfile(
+    String key, {
+    required String sni,
+    required String endpoint,
+    required String transport,
+    required MasqueVariant variant,
+  }) {
+    if (key.isEmpty || sni.isEmpty || endpoint.isEmpty) return;
+    final profiles = _readNetworkProfiles();
+    profiles[key] = {
+      'sni': sni,
+      'endpoint': endpoint,
+      'transport': transport,
+      'variant': variant.name,
+      'failCount': 0,
+      'updated': DateTime.now().toIso8601String(),
+    };
+    _prefs.setString(_kMasqueProfiles, jsonEncode(profiles));
+  }
+
+  void _recordNetworkProfileFailure(String key) {
+    if (key.isEmpty) return;
+    final profiles = _readNetworkProfiles();
+    final existing = profiles[key];
+    if (existing == null) return;
+    final fails = ((existing['failCount'] as num?)?.toInt() ?? 0) + 1;
+    if (fails >= _profileMaxFailures) {
+      profiles.remove(key);
+    } else {
+      existing['failCount'] = fails;
+      profiles[key] = existing;
+    }
+    _prefs.setString(_kMasqueProfiles, jsonEncode(profiles));
+  }
+
   Future<void> _runMasqueAutoSni({int? attempt, String? skipSni}) async {
     final masque = profile.masque;
     final isAuto = MasqueSettings.isAuto(masque.sni);
-    // Respect explicit user choice first; on Auto, prioritize lastWorkingSni.
+    final networkKey = await VpnChannel.underlyingNetwork();
+    final netProfile = networkKey.isNotEmpty
+        ? _readNetworkProfiles()[networkKey]
+        : null;
+    final netSni = (netProfile?['sni'] as String?)?.trim() ?? '';
+    final netEp = (netProfile?['endpoint'] as String?)?.trim() ?? '';
+    final netTransport = (netProfile?['transport'] as String?)?.trim() ?? '';
+    final netVariantName = (netProfile?['variant'] as String?)?.trim() ?? '';
+    final hasNetProfile =
+        netSni.isNotEmpty &&
+        netEp.isNotEmpty &&
+        (netTransport == 'h2' || netTransport == 'h3');
+    final preferH3 = networkKey.startsWith('cell:');
+
+    // Respect explicit user choice first; on Auto, prioritize this network's
+    // saved winning SNI, then global lastWorkingSni.
     final candidates = MasqueSettings.sniCandidates(
-      first: isAuto ? masque.lastWorkingSni : masque.sni,
-      current: isAuto ? null : masque.lastWorkingSni,
+      first: isAuto
+          ? (hasNetProfile ? netSni : masque.lastWorkingSni)
+          : masque.sni,
+      current: isAuto ? masque.lastWorkingSni : netSni,
     );
     if (skipSni != null && skipSni.isNotEmpty && candidates.remove(skipSni)) {
       candidates.add(skipSni);
@@ -901,8 +972,14 @@ class AppState extends ChangeNotifier {
 
     final pools = _masqueEndpointPools(masque);
     final savedVariant = XrayConfigBuilder.masqueVariantOf(device);
-    final lastEp = masque.lastWorkingEndpoint.trim();
-    final lastSni = isAuto ? masque.lastWorkingSni.trim() : masque.sni.trim();
+    final fastTransport = hasNetProfile ? netTransport : masque.transport;
+    final fastVariant = hasNetProfile
+        ? (MasqueVariant.values.asNameMap()[netVariantName] ?? savedVariant)
+        : savedVariant;
+    final lastEp = hasNetProfile ? netEp : masque.lastWorkingEndpoint.trim();
+    final lastSni = isAuto
+        ? (hasNetProfile ? netSni : masque.lastWorkingSni.trim())
+        : masque.sni.trim();
     final canFastPath =
         lastEp.isNotEmpty &&
         lastSni.isNotEmpty &&
@@ -916,8 +993,7 @@ class AppState extends ChangeNotifier {
               )
               .where(
                 (c) =>
-                    c.transport == masque.transport &&
-                    c.variant == savedVariant,
+                    c.transport == fastTransport && c.variant == fastVariant,
               )
               .toList()
         : const <
@@ -929,10 +1005,37 @@ class AppState extends ChangeNotifier {
             })
           >[];
 
+    List<
+      ({
+        Map<String, dynamic> outbound,
+        String transport,
+        MasqueVariant variant,
+        String endpoint,
+      })
+    >
+    orderByNetwork(
+      List<
+        ({
+          Map<String, dynamic> outbound,
+          String transport,
+          MasqueVariant variant,
+          String endpoint,
+        })
+      >
+      list,
+    ) {
+      final preferred = preferH3 ? 'h3' : 'h2';
+      final first = list.where((c) => c.transport == preferred).toList();
+      final rest = list.where((c) => c.transport != preferred).toList();
+      return [...first, ...rest];
+    }
+
     final primaryCandidates = pools.primary.isNotEmpty
-        ? builder.masqueAutoProbeCandidates(
-            maxPerMode: 4,
-            endpointsOverride: pools.primary,
+        ? orderByNetwork(
+            builder.masqueAutoProbeCandidates(
+              maxPerMode: 4,
+              endpointsOverride: pools.primary,
+            ),
           )
         : const <
             ({
@@ -945,9 +1048,11 @@ class AppState extends ChangeNotifier {
     final fallbackFirst = pools.fallback.take(6).toList();
     final fallbackRest = pools.fallback.skip(6).toList();
     final fallbackFirstCandidates = fallbackFirst.isNotEmpty
-        ? builder.masqueAutoProbeCandidates(
-            maxPerMode: fallbackFirst.length,
-            endpointsOverride: fallbackFirst,
+        ? orderByNetwork(
+            builder.masqueAutoProbeCandidates(
+              maxPerMode: fallbackFirst.length,
+              endpointsOverride: fallbackFirst,
+            ),
           )
         : const <
             ({
@@ -958,9 +1063,11 @@ class AppState extends ChangeNotifier {
             })
           >[];
     final fallbackRestCandidates = fallbackRest.isNotEmpty
-        ? builder.masqueAutoProbeCandidates(
-            maxPerMode: fallbackRest.length,
-            endpointsOverride: fallbackRest,
+        ? orderByNetwork(
+            builder.masqueAutoProbeCandidates(
+              maxPerMode: fallbackRest.length,
+              endpointsOverride: fallbackRest,
+            ),
           )
         : const <
             ({
@@ -971,9 +1078,11 @@ class AppState extends ChangeNotifier {
             })
           >[];
     final combinedEndpoints = [...pools.primary, ...pools.fallback];
-    final combinedCandidates = builder.masqueAutoProbeCandidates(
-      maxPerMode: 6,
-      endpointsOverride: combinedEndpoints,
+    final combinedCandidates = orderByNetwork(
+      builder.masqueAutoProbeCandidates(
+        maxPerMode: 6,
+        endpointsOverride: combinedEndpoints,
+      ),
     );
 
     // On Windows VPN (TUN) mode, creating the Wintun interface and waiting for
@@ -1077,6 +1186,9 @@ class AppState extends ChangeNotifier {
 
         if (_autoSniCancelled || probe.cancelled) return;
         if (!probe.ok || probe.sni == null || probe.sni!.isEmpty) {
+          if (pass.label == 'Fast' && hasNetProfile) {
+            _recordNetworkProfileFailure(networkKey);
+          }
           if (probe.error != null && probe.error!.isNotEmpty) {
             lastError = probe.error;
           }
@@ -1086,9 +1198,13 @@ class AppState extends ChangeNotifier {
         final winner = probe.sni!;
         final idx = probe.outboundIndex ?? 0;
         String? winningEndpoint;
+        String winningTransport = masque.transport;
+        MasqueVariant winningVariant = savedVariant;
         if (idx >= 0 && idx < pass.probeCandidates.length) {
           final chosen = pass.probeCandidates[idx];
           winningEndpoint = chosen.endpoint;
+          winningTransport = chosen.transport;
+          winningVariant = chosen.variant;
           _storeWinningMasqueMode(chosen.transport, chosen.variant);
         }
         _setAutoSniDetail('Connecting · $winner');
@@ -1109,11 +1225,23 @@ class AppState extends ChangeNotifier {
           _storeWinningSni(winner);
           if (winningEndpoint != null && winningEndpoint.isNotEmpty) {
             _storeWinningEndpoint(winningEndpoint);
+            if (networkKey.isNotEmpty) {
+              _saveNetworkProfile(
+                networkKey,
+                sni: winner,
+                endpoint: winningEndpoint,
+                transport: winningTransport,
+                variant: winningVariant,
+              );
+            }
           }
           _autoSniDetail = null;
           exitDetail = null;
           notifyListeners();
           return;
+        }
+        if (pass.label == 'Fast' && hasNetProfile) {
+          _recordNetworkProfileFailure(networkKey);
         }
         if (_autoSniCancelled) return;
         lastError = error ?? 'Connection failed';

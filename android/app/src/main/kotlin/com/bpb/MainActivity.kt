@@ -8,9 +8,12 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.telephony.TelephonyManager
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -177,6 +180,7 @@ class MainActivity : FlutterActivity() {
             }
             "prepare" -> prepare(result, vpn = call.argument<Boolean>("vpn") ?: true)
             "supportsAppendHttpProxy" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            "underlyingNetwork" -> result.success(underlyingNetworkKey())
             "isIgnoringBatteryOptimizations" -> result.success(
                 getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
             )
@@ -478,6 +482,34 @@ class MainActivity : FlutterActivity() {
     }
 
     // region permissions
+
+    /**
+     * Offline 0 ms network key for per-network MASQUE profile memory:
+     * cellular -> "cell:<mccmnc>", wifi -> "wifi:<ipv4_gateway>", else "".
+     */
+    private fun underlyingNetworkKey(): String = try {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return ""
+        val active = cm.activeNetwork ?: return ""
+        val caps = cm.getNetworkCapabilities(active) ?: return ""
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> {
+                val tm = getSystemService(TelephonyManager::class.java)
+                val op = tm?.networkOperator?.trim().orEmpty()
+                if (op.isNotEmpty()) "cell:$op" else "cell:default"
+            }
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> {
+                val lp = cm.getLinkProperties(active)
+                val gw = lp?.routes?.firstOrNull { route ->
+                    route.isDefaultRoute && route.gateway is java.net.Inet4Address
+                }?.gateway?.hostAddress
+                if (!gw.isNullOrEmpty()) "wifi:$gw" else "wifi:default"
+            }
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "eth:default"
+            else -> ""
+        }
+    } catch (_: Throwable) {
+        ""
+    }
 
     /** Asks for the notification permission and, in VPN mode, the VPN permission. */
     private fun prepare(result: MethodChannel.Result, vpn: Boolean) {

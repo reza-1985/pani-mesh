@@ -608,4 +608,16 @@ class VpnChannel {
   /// Android: asks for the exemption, or opens the system list to undo it.
   static Future<void> batteryOptimizationSettings() =>
       _methods.invokeMethod<void>('batteryOptimizationSettings');
+
+  /// Offline 0 ms network key (`cell:<mccmnc>`, `wifi:<ipv4_gateway>`,
+  /// `windows:default`, or empty when unknown) for per-network MASQUE profiles.
+  static Future<String> underlyingNetwork() async {
+    if (_isWindows) return 'windows:default';
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return '';
+    try {
+      return await _methods.invokeMethod<String>('underlyingNetwork') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
 }

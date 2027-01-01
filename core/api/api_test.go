@@ -203,7 +203,19 @@ func TestStartsAndStopsRealProxy(t *testing.T) {
 	}
 	client.CloseIdleConnections()
 
-	sample := decode[traffic](t, c.mustCall("xray.traffic", nil))
+	var sample traffic
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		part := decode[traffic](t, c.mustCall("xray.traffic", nil))
+		sample.ProxyUp += part.ProxyUp
+		sample.ProxyDown += part.ProxyDown
+		sample.DirectUp += part.DirectUp
+		sample.DirectDown += part.DirectDown
+		if (sample.ProxyUp > 0 && sample.ProxyDown > 0) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if sample.ProxyUp <= 0 || sample.ProxyDown <= 0 {
 		t.Fatalf("traffic: %+v", sample)
 	}
