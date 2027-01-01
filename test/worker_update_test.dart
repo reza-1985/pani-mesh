@@ -54,8 +54,8 @@ void main() {
         ..cfAccounts = [_account(version: CloudflareApi.minWorkerVersion - 1)];
       addTearDown(state.dispose);
 
-      // Worker mode is hidden in MASQUE + Psiphon UI; connecting uses MASQUE instead.
-      expect(state.availableModes, [ConnectionMode.masque, ConnectionMode.psiphon]);
+      // Worker mode is hidden in MASQUE-only UI; connecting uses MASQUE instead.
+      expect(state.availableModes, [ConnectionMode.masque]);
       expect(state.mode, ConnectionMode.masque);
     },
   );

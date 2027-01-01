@@ -1,5 +1,5 @@
-# Test build only: builds the arm64-v8a APK (MASQUE + Psiphon, no Tor,
-# Xray-core v26.12.31) and publishes the raw .apk directly as a prerelease
+# Test build only: builds the arm64-v8a APK (MASQUE + Psiphon exit, no Tor,
+# proven Xray-core) and publishes the raw .apk directly as a prerelease
 # on the branch tag so it can be downloaded on a phone without unzipping.
 name: Test Build
 
@@ -46,12 +46,6 @@ jobs:
           channel: master
           flutter-version: '3.47.7'
           cache: true
-
-      - name: Update Xray-core to v26.12.31
-        working-directory: core
-        run: |
-          go get github.com/xtls/xray-core@b1ed35bdafa1625a8764fe8df95009fc66df0841
-          go mod tidy
 
       - name: Build Psiphon tunnel core (Android arm64-v8a)
         env:
@@ -143,6 +137,6 @@ jobs:
           gh release delete "$tag" --yes 2>/dev/null || true
           gh release create "$tag" "dist/Pani-Mesh-Android-arm64-v8a.apk" \
             --title "Test Build: ${GITHUB_REF_NAME}" \
-            --notes "Direct arm64-v8a test APK (v${VERSION}, MASQUE + Psiphon, no Tor, Xray-core v26.12.31)." \
+            --notes "Direct arm64-v8a test APK (v${VERSION}, MASQUE + Psiphon exit, no Tor, PattNG/PaniVPN SNIs & endpoints, proven Xray-core)." \
             --prerelease \
             --latest=false

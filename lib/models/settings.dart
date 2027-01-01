@@ -824,10 +824,15 @@ class MasqueSettings {
 
   static const defaultSni = 'speed.cloudflare.com';
 
-  /// Curated Cloudflare MASQUE fallback endpoints across diverse `/24` ranges
-  /// and official ports. Used automatically by Auto-SNI only when the user's
-  /// registered endpoints fail to connect (e.g., ISP-specific IP/port blocks).
+  /// Curated Cloudflare MASQUE fallback endpoints led by PattNG / PaniVPN's
+  /// proven gateways and ports across diverse `/24` ranges.
   static const fallbackEndpoints = <String>[
+    // PattNG / PaniVPN proven winners (H3 cellular + H2 Wi-Fi)
+    '162.159.198.1:1701',
+    '162.159.199.2:4443',
+    '162.159.198.2:4443',
+    '162.159.198.1:4443',
+    '162.159.199.1:4443',
     '162.159.199.1:8095',
     '162.159.199.1:443',
     '162.159.199.1:8443',
@@ -850,46 +855,45 @@ class MasqueSettings {
 
   static bool isAuto(String sni) => sni == sniAuto;
 
-  /// Preset TLS server names (SNIs) for MASQUE, interleaved by domain family
-  /// so each parallel auto-SNI batch (5 at a time) spans diverse networks
-  /// instead of retrying Cloudflare or multiple ChatGPT subdomains back to back.
+  /// Preset TLS server names (SNIs) for MASQUE, led by PaniVPN / PattNG's
+  /// verified priority list so the first parallel batch tests the strongest
+  /// candidates first.
   static const sniPresets = <String>[
-    // Batch 1
-    'www.chess.com',
+    // PaniVPN / PattNG priority list
     'chatgpt.com',
-    'qaraati.ir',
+    'openai.com',
+    'android.chat.openai.com',
+    'www.chess.com',
+    'grok.com',
+    'nodejs.org',
+    'hubspot.com',
+    // Diverse fallbacks
     'github.com',
     'elsevier.com',
-    // Batch 2
-    'grok.com',
+    'qaraati.ir',
     'iranva.ir',
     'speedtest.net',
     'ilovepdf.com',
     'hcaptcha.com',
-    // Batch 3
     'tgju.org',
     'yahoo.com',
     'sciencedirect.com',
     'npmjs.com',
     'app.hubspot.com',
-    // Batch 4
     'masterwow.ir',
     'researchgate.net',
     'hyundai.com',
     'verizon.com',
     'sourceforge.net',
-    // Batch 5
     'scopus.com',
     'tandfonline.com',
     'speedtest.org',
     'cloudflareinsights.com',
     defaultSni,
-    // Batch 6
     'chess.com',
     'www.chatgpt.com',
     'chat.openai.com',
     'ws.chatgpt.com',
-    'android.chat.openai.com',
     'tcr9i.chat.openai.com',
   ];
 

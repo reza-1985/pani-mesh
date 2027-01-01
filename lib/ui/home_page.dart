@@ -138,10 +138,10 @@ class _MobileHomeBody extends StatelessWidget {
           if (state.availableUpdate != null && !state.updateDismissed)
             const _UpdateAvailableBanner(),
           if (state.needsReconnect) const _ReconnectBanner(),
+          if (state.error != null && state.status == VpnStatus.disconnected)
+            const _ErrorBanner(),
           const SizedBox(height: 16),
           const StatusCard(),
-          const SizedBox(height: 16),
-          const _ProtocolSelectorCard(),
           const SizedBox(height: 16),
           const ConnectionCard(),
           const SizedBox(height: 16),
@@ -263,6 +263,12 @@ class _DesktopHomeBodyState extends State<_DesktopHomeBody> {
                           padding: EdgeInsets.only(bottom: 8),
                           child: _ReconnectBanner(),
                         ),
+                      if (state.error != null &&
+                          state.status == VpnStatus.disconnected)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: _ErrorBanner(),
+                        ),
                       PaniOrbButton(
                         status: state.status,
                         busy: state.isBusy,
@@ -329,19 +335,13 @@ class _DesktopHomeBodyState extends State<_DesktopHomeBody> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                // Compact quick controls row (MASQUE | Psiphon + SNI / Exit / Region)
+                // Compact quick controls row (MASQUE mode / SNI / Exit / Region)
                 Wrap(
                   alignment: WrapAlignment.center,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final m in state.availableModes)
-                      _ProtocolChip(
-                        label: m.label,
-                        selected: state.mode == m,
-                        onTap: state.isBusy ? null : () => state.setMode(m),
-                      ),
                     if (state.mode == ConnectionMode.masque) ...[
                       ChipMenu(
                         values: MasqueVariant.values,
@@ -896,6 +896,49 @@ class _ReconnectBanner extends StatelessWidget {
             if (context.mounted && state.needsAdmin) askAdmin(context, state);
           },
           child: const Text('Apply'),
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final msg = state.error;
+    if (msg == null || msg.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      shape: roundedShape(
+        kCardRadius,
+        side: BorderSide(
+          color: scheme.error.withValues(alpha: 0.6),
+          width: 0.9,
+        ),
+      ),
+      color: scheme.errorContainer.withValues(alpha: 0.35),
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Icon(Symbols.error_outline_rounded, color: scheme.error, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                msg,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

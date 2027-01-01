@@ -215,11 +215,9 @@ class AppState extends ChangeNotifier {
 
   // region connection type
 
-  /// Only MASQUE and Psiphon are exposed in Pani Mesh.
-  List<ConnectionMode> get availableModes => const [
-    ConnectionMode.masque,
-    ConnectionMode.psiphon,
-  ];
+  /// Only MASQUE is exposed as a top-level mode; Psiphon stays available as
+  /// the Exit Node chained over MASQUE.
+  List<ConnectionMode> get availableModes => const [ConnectionMode.masque];
 
   /// The chosen type, or MASQUE when the saved type is no longer exposed.
   ConnectionMode get mode {
@@ -1005,28 +1003,28 @@ class AppState extends ChangeNotifier {
           label: 'Fast',
           snis: [lastSni],
           probeCandidates: fastCandidates,
-          timeoutMs: 3500,
+          timeoutMs: 4500,
+        ),
+      if (fallbackFirstCandidates.isNotEmpty)
+        (
+          label: 'PattNG',
+          snis: candidates.sublist(0, rescueCount),
+          probeCandidates: fallbackFirstCandidates,
+          timeoutMs: 5500,
         ),
       if (primaryCandidates.isNotEmpty)
         (
           label: 'SNI',
           snis: candidates.sublist(0, fastCount),
           probeCandidates: primaryCandidates,
-          timeoutMs: 4000,
-        ),
-      if (fallbackFirstCandidates.isNotEmpty)
-        (
-          label: 'Fallback',
-          snis: candidates.sublist(0, rescueCount),
-          probeCandidates: fallbackFirstCandidates,
-          timeoutMs: 4500,
+          timeoutMs: 5000,
         ),
       if (fallbackRestCandidates.isNotEmpty)
         (
-          label: 'Fallback+',
+          label: 'Fallback',
           snis: candidates.sublist(0, rescueCount),
           probeCandidates: fallbackRestCandidates,
-          timeoutMs: 4500,
+          timeoutMs: 5500,
         ),
       (
         label: 'Deep',
@@ -1034,7 +1032,7 @@ class AppState extends ChangeNotifier {
           primaryCandidates.isNotEmpty ? fastCount : 0,
         ),
         probeCandidates: combinedCandidates,
-        timeoutMs: 5500,
+        timeoutMs: 6000,
       ),
     ];
 
@@ -1042,11 +1040,19 @@ class AppState extends ChangeNotifier {
     for (final pass in passes) {
       if (pass.snis.isEmpty || pass.probeCandidates.isEmpty) continue;
       final probeOutbounds = [for (final c in pass.probeCandidates) c.outbound];
+      // Probe up to 3 SNIs in parallel per batch (except single-SNI Fast pass)
+      // so weak/blocked names do not stall the user for minutes.
+      final batchSize = pass.snis.length <= 1 ? 1 : 3;
       final total = pass.snis.length;
-      for (var i = 0; i < total; i++) {
+      for (var i = 0; i < total; i += batchSize) {
         if (_autoSniCancelled) return;
-        final sni = pass.snis[i];
-        _setAutoSniDetail('${pass.label} ${i + 1}/$total · $sni');
+        final end = (i + batchSize < total) ? i + batchSize : total;
+        final batch = pass.snis.sublist(i, end);
+        _setAutoSniDetail(
+          batch.length == 1
+              ? '${pass.label} ${i + 1}/$total · ${batch.first}'
+              : '${pass.label} ${i + 1}-$end/$total · ${batch.first}…',
+        );
 
         final ({
           bool ok,
@@ -1060,7 +1066,7 @@ class AppState extends ChangeNotifier {
         try {
           probe = await VpnChannel.probeMasqueSni(
             outbounds: probeOutbounds,
-            snis: [sni],
+            snis: batch,
             probeUrl: XrayConfigBuilder.probeUrl,
             timeoutMs: pass.timeoutMs,
           );
@@ -1085,7 +1091,7 @@ class AppState extends ChangeNotifier {
           winningEndpoint = chosen.endpoint;
           _storeWinningMasqueMode(chosen.transport, chosen.variant);
         }
-        _setAutoSniDetail('Connecting ${i + 1}/$total · $winner');
+        _setAutoSniDetail('Connecting · $winner');
         try {
           await _start(
             attempt ?? _attempt,

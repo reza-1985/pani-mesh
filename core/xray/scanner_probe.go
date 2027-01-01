@@ -14,16 +14,15 @@ import (
 
 	"bpb/core/scanner"
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/app/outbound"
-	proxyoutbound "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/infra/conf/serial"
 )
 
 type scannerProbe struct {
 	instance *core.Instance
-	manager  *proxyoutbound.Manager
+	manager  outbound.Manager
 	nextTag  atomic.Uint64
 	template json.RawMessage
 	url      string
@@ -50,8 +49,12 @@ func newScannerProbe() (*scannerProbe, error) {
 	if err := instance.Start(); err != nil {
 		return nil, errors.Join(fmt.Errorf("start scanner instance: %w", err), instance.Close())
 	}
+	manager, ok := instance.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	if !ok {
+		return nil, errors.Join(errors.New("scanner outbound manager unavailable"), instance.Close())
+	}
 	started = true
-	return &scannerProbe{instance: instance, manager: instance.Outbound}, nil
+	return &scannerProbe{instance: instance, manager: manager}, nil
 }
 
 func (p *scannerProbe) close() error {
