@@ -23,7 +23,6 @@ REQUIRED_RELEASE_ENTRIES = (
     "geosite.dat",
     "psiphon_config.json",
     "bpb-psiphon.exe",
-    "tor-expert",
     "data",
     "flutter_windows.dll",
 )
@@ -31,11 +30,9 @@ REQUIRED_RELEASE_ENTRIES = (
 
 def stage(arch: str) -> Path:
     release = ROOT / "build/windows" / arch / "runner/Release"
-    dependencies = ROOT / "build/windows" / arch / "dependencies"
     core = ROOT / "dist/core" / f"windows-{arch}"
     psiphon = ROOT / "dist/psiphon" / f"windows-{arch}/bpb-psiphon.exe"
     assets = ROOT / "android/app/src/main/assets"
-    tor_source = dependencies / "tor-expert"
 
     if not release.is_dir():
         sys.exit(f"Flutter Windows release runner is missing: {release}")
@@ -53,18 +50,12 @@ def stage(arch: str) -> Path:
     for name in ASSET_FILES:
         if not (assets / name).is_file():
             sys.exit(f"Missing required asset: {assets / name}")
-    if not tor_source.is_dir():
-        sys.exit(
-            "Missing Windows dependency: tor-expert. "
-            f"Run: python scripts/fetch_tor.py windows --arch {arch}"
-        )
 
     for name in CORE_FILES:
         shutil.copy2(core / name, release / name)
     shutil.copy2(psiphon, release / psiphon.name)
     for name in ASSET_FILES:
         shutil.copy2(assets / name, release / name)
-    shutil.copytree(tor_source, release / "tor-expert", dirs_exist_ok=True)
     return release
 
 
