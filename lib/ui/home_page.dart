@@ -241,32 +241,36 @@ class _DesktopHomeBodyState extends State<_DesktopHomeBody> {
               ),
             )
           : null,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 780),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (state.availableUpdate != null && !state.updateDismissed)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: _UpdateAvailableBanner(),
-                  ),
-                if (state.needsReconnect)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: _ReconnectBanner(),
-                  ),
-                PaniOrbButton(
-                  status: state.status,
-                  busy: state.isBusy,
-                  size: 244,
-                  onTap: state.status == VpnStatus.disconnecting
-                      ? null
-                      : state.toggle,
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 780),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (state.availableUpdate != null && !state.updateDismissed)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: _UpdateAvailableBanner(),
+                        ),
+                      if (state.needsReconnect)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: _ReconnectBanner(),
+                        ),
+                      PaniOrbButton(
+                        status: state.status,
+                        busy: state.isBusy,
+                        size: 228,
+                        onTap: state.status == VpnStatus.disconnecting
+                            ? null
+                            : state.toggle,
+                      ),
                 const SizedBox(height: 10),
                 if (state.status == VpnStatus.connecting &&
                     state.exitDetail != null) ...[
@@ -400,7 +404,10 @@ class _DesktopHomeBodyState extends State<_DesktopHomeBody> {
                     ),
                   ],
                 ),
-              ],
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
