@@ -37,13 +37,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   const HMONITOR primary_monitor =
       MonitorFromPoint(primary_origin, MONITOR_DEFAULTTOPRIMARY);
   const double scale = FlutterDesktopGetDpiForMonitor(primary_monitor) / 96.0;
-  const int width = std::min(
-      440, static_cast<int>((work_area.right - work_area.left - 32) / scale));
-  const int height = std::min(
-      900, static_cast<int>((work_area.bottom - work_area.top - 32) / scale));
+  const double work_w = (work_area.right - work_area.left) / scale;
+  const double work_h = (work_area.bottom - work_area.top) / scale;
+  const int width = std::min(940, static_cast<int>(work_w - 48));
+  const int height = std::min(680, static_cast<int>(work_h - 48));
   Win32Window::Point origin(
-      static_cast<int>(work_area.left / scale) + 10,
-      static_cast<int>(work_area.top / scale) + 10);
+      static_cast<int>(work_area.left / scale + (work_w - width) / 2),
+      static_cast<int>(work_area.top / scale + (work_h - height) / 2));
   Win32Window::Size size(width, height);
   if (!window.Create(L"Pani Mesh", origin, size)) {
     return EXIT_FAILURE;

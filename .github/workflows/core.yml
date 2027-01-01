@@ -31,6 +31,11 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
+      - name: Update Xray-core to v26.12.31
+        run: |
+          go get github.com/xtls/xray-core@b1ed35bdafa1625a8764fe8df95009fc66df0841
+          go mod tidy
+
       - run: go vet ./...
 
       - run: go test ./...
@@ -67,6 +72,12 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
+
+      - name: Update Xray-core to v26.12.31
+        working-directory: core
+        run: |
+          go get github.com/xtls/xray-core@b1ed35bdafa1625a8764fe8df95009fc66df0841
+          go mod tidy
 
       - name: Build ${{ matrix.target }}
         env:

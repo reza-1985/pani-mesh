@@ -1,17 +1,16 @@
-# Test build only: builds the arm64 APK and uploads it as an artifact.
-# It does NOT create a tag or a Release. Run it manually from the Actions
-# tab on the branch you want to test (e.g. sni-presets).
-#
-# The APK is signed with the release keystore (same secrets as the Release
-# workflow) so it installs over the matching release build.
+# Test build only: builds the arm64-v8a APK (MASQUE + Psiphon, no Tor,
+# Xray-core v26.12.31) and publishes the raw .apk directly as a prerelease
+# on the branch tag so it can be downloaded on a phone without unzipping.
 name: Test Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'test/**'
 
 permissions:
-  contents: read
-  actions: write
+  contents: write
 
 jobs:
   test-build:
@@ -21,13 +20,12 @@ jobs:
 
       - name: Read version from pubspec.yaml
         run: |
-          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d '[:space:]')
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Could not read a x.y.z version from pubspec.yaml (got '$version')"
-            exit 1
+          version=$(python3 scripts/read_version.py | tr -d '[:space:]')
+          if [ -z "$version" ]; then
+            version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d '[:space:]')
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "Test-building v$version"
+          echo "Test-building v$version on ${GITHUB_REF_NAME}"
 
       - uses: actions/setup-java@v4
         with:
@@ -40,35 +38,41 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
-          cache: false
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.47.7
-          channel: stable
+          channel: master
+          flutter-version: '3.47.7'
           cache: true
 
-      - name: Psiphon tunnel core (built from source with the NDK)
+      - name: Update Xray-core to v26.12.31
+        working-directory: core
+        run: |
+          go get github.com/xtls/xray-core@b1ed35bdafa1625a8764fe8df95009fc66df0841
+          go mod tidy
+
+      - name: Build Psiphon tunnel core (Android arm64-v8a)
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: bash scripts/build_psiphon.sh
+        run: python3 scripts/build_psiphon.py android-arm64-v8a --out android/app/src/main/jniLibs
 
-      - name: Tor and lyrebird (Tor Project's expert bundles, hash-checked)
-        run: bash scripts/fetch_tor.sh
-
-      - name: BPB core (built from core/ with gomobile and the NDK)
+      - name: Build BPB core (Android)
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: bash scripts/build_core.sh
+        run: python3 scripts/build_core.py android --out android/app/libs
 
       - name: Free Go build cache before APK packaging
         run: |
           go clean -cache -modcache
           df -h /
 
-      - name: Routing data (Chocolate4U/Iran-v2ray-rules, latest)
-        run: bash scripts/fetch_geo.sh
+      - name: Fetch geo data
+        run: python3 scripts/fetch_geo.py
+
+      - name: Prepare empty tor asset placeholder
+        run: mkdir -p assets/tor && echo '{}' > assets/tor/bridges.json
 
       - name: Minify worker
         working-directory: worker
@@ -76,8 +80,6 @@ jobs:
           npm install --no-package-lock --no-audit --no-fund
           npm run minify
 
-      - name: Tor bridges for the setup wizard (fresh each build)
-        run: bash scripts/fetch_tor_bridges.sh
       - name: Extract custom app icons
         run: |
           if [ -f "pani-mesh-icons.zip" ]; then
@@ -87,10 +89,12 @@ jobs:
             python3 -c "import PIL" 2>/dev/null || pip3 install --quiet pillow
             python3 scripts/extract_pani_face.py
           fi
-                    cp assets/icons/ic_stat_vpn.png assets/icons/1.5x/ic_stat_vpn.png
-                    cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
-                    cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
-                    cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
+          mkdir -p assets/icons/1.5x assets/icons/2.0x assets/icons/3.0x assets/icons/4.0x
+          cp assets/icons/ic_stat_vpn.png assets/icons/1.5x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/2.0x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/3.0x/ic_stat_vpn.png
+          cp assets/icons/ic_stat_vpn.png assets/icons/4.0x/ic_stat_vpn.png
+
       - run: flutter pub get --enforce-lockfile
 
       - run: flutter test --no-pub
@@ -104,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Release signing secrets are missing. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Settings > Secrets and variables > Actions."
+            echo "::error::Release signing secrets are missing."
             exit 1
           fi
 
@@ -129,11 +133,16 @@ jobs:
             echo "::error::Expected APK was not created: $apk"
             exit 1
           fi
-          cp "$apk" "dist/pani-mesh-$VERSION-test-arm64-v8a.apk"
+          cp "$apk" "dist/Pani-Mesh-Android-arm64-v8a.apk"
 
-      - name: Upload arm64 test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: pani-mesh-test-arm64-v8a
-          path: dist/*.apk
-          retention-days: 14
+      - name: Publish raw APK prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+          gh release delete "$tag" --yes 2>/dev/null || true
+          gh release create "$tag" "dist/Pani-Mesh-Android-arm64-v8a.apk" \
+            --title "Test Build: ${GITHUB_REF_NAME}" \
+            --notes "Direct arm64-v8a test APK (v${VERSION}, MASQUE + Psiphon, no Tor, Xray-core v26.12.31)." \
+            --prerelease \
+            --latest=false

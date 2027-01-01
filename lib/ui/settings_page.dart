@@ -68,8 +68,8 @@ class SettingsPage extends StatelessWidget {
                 builder: (context) => AlertDialog(
                   title: const Text('Reset settings?'),
                   content: const Text(
-                    'Proxy settings return to their defaults. VLESS Clean IPs, WARP and MASQUE '
-                    'endpoints and Tor custom bridges are preserved.',
+                    'Proxy settings return to their defaults. Your saved MASQUE '
+                    'endpoints are preserved.',
                   ),
                   actions: [
                     TextButton(
@@ -127,61 +127,6 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
 
-          const SectionHeader('WARP'),
-          SettingsCard(
-            children: [
-              const ListPref(
-                'warp.endpoints',
-                'Endpoints',
-                icon: Symbols.list_arrow_rounded,
-                hint: 'engage.cloudflareclient.com:2408\n162.159.192.1:2408\n[2606:4700:d0::a29f:c001]:2408',
-                help: 'Cloudflare Warp endpoints. Include at least two IPv4 endpoints.',
-                itemValidator: validateEndpoint,
-                listValidator: validateIpv4Endpoints,
-              ),
-              ListTile(
-                leading: const Icon(Symbols.manage_search_rounded),
-                title: const Text('Scan endpoints'),
-                subtitle: const Text('Find fast IPs for WARP'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const CloudflareScannerPage(
-                      protocol: ScanProtocol.warp,
-                    ),
-                  ),
-                ),
-              ),
-              const _WarpAccountTile(),
-            ],
-          ),
-
-          const SectionHeader('Tor'),
-          SettingsCard(
-            children: [
-              ListTile(
-                leading: const Icon(Symbols.download_rounded),
-                title: const Text('Get bridges'),
-                subtitle: const Text('Fresh bridges from Tor'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TorBridgesPage()),
-                ),
-              ),
-              const ListPref(
-                'tor.bridges',
-                'Custom bridges',
-                icon: Symbols.list_arrow_rounded,
-                hint: 'webtunnel [2001:db8::1]:443 FINGERPRINT url=https://example.com/path ver=0.0.1',
-                help:
-                    'Used by the Tor Custom bridges mode. One bridge per line, as given by '
-                    'bridges.torproject.org or @GetBridgesBot (webtunnel, obfs4, snowflake).',
-                itemValidator: validateBridge,
-                commaSeparated: false,
-              ),
-            ],
-          ),
-
           const SectionHeader('Appearance'),
           const SettingsCard(children: [_ThemeModeTile(), _ThemeColorTile()]),
 
@@ -192,7 +137,7 @@ class SettingsPage extends StatelessWidget {
                 leading: Icon(Symbols.tune_rounded, color: scheme.primary),
                 title: const Text('Advanced'),
                 subtitle: const Text(
-                  'Global, Routing, VLESS, SSH, Serverless, Backup',
+                  'DNS, Routing, MASQUE Tuning, Backup',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -274,24 +219,6 @@ class AdvancedSettingsPage extends StatelessWidget {
           const SectionHeader('Global'),
           SettingsCard(
             children: [
-              ListTile(
-                leading: const Icon(Symbols.link_rounded),
-                title: const Text('Chain proxies'),
-                subtitle: Text(switch (p.chains.length) {
-                  0 => 'None added',
-                  1 => '1 config',
-                  final n => '$n configs',
-                }),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const ChainProxiesPage()),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(
-            children: [
               const TextPref(
                 'general.remoteDns',
                 'Remote DNS',
@@ -316,7 +243,7 @@ class AdvancedSettingsPage extends StatelessWidget {
                 icon: Symbols.account_circle_off_rounded,
                 help:
                     'Resolves the sanctioned domains so they work over a direct connection. '
-                    'This only applies to Serverless, WARP and MASQUE connections when Exit node is set to Default. '
+                    'This only applies to MASQUE connections when Exit node is set to Default. '
                     'It can be UDP DNS, TCP DNS, DoQ or DoH.',
                 validator: validateSanctionDns,
               ),
@@ -349,6 +276,7 @@ class AdvancedSettingsPage extends StatelessWidget {
                 icon: Symbols.lan_rounded,
                 subtitle: 'Share a Socks, HTTP proxy on LAN',
               ),
+              if (Platform.isAndroid) const _BatteryOptimizationTile(),
               if (d.lanSharing) ...[
                 const TextPref(
                   'device.lanSharing.username',
@@ -398,7 +326,7 @@ class AdvancedSettingsPage extends StatelessWidget {
             ],
           ),
 
-          const SectionHeader('MASQUE & WARP Tuning'),
+          const SectionHeader('MASQUE Tuning'),
           SettingsCard(
             children: [
               if (p.masque.transport == 'h2')
@@ -441,261 +369,6 @@ class AdvancedSettingsPage extends StatelessWidget {
                 max: 300,
                 suffix: ' s',
               ),
-              const SwitchPref(
-                'warp.enableReservedBytes',
-                'WARP Reserved bytes',
-                icon: Symbols.memory_rounded,
-                subtitle: 'May help on some ISPs',
-              ),
-              ListTile(
-                leading: const Icon(Symbols.graphic_eq_rounded),
-                title: const Text('WARP UDP Obfuscation'),
-                subtitle: Text(
-                  '${p.udpNoises.length} noise${p.udpNoises.length == 1 ? '' : 's'}',
-                ),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const NoisesPage())),
-              ),
-              const IntPref(
-                'warp.keepAlive',
-                'WARP Keep alive interval (s)',
-                icon: Symbols.timer_rounded,
-                help: 'Keep WARP connection alive. Set 0 to disable.',
-                min: 0,
-                max: 25,
-                suffix: ' s',
-              ),
-              const IntPref(
-                'warp.speedTestInterval',
-                'WARP speed test interval (s)',
-                icon: Symbols.timer_rounded,
-                help: 'Interval between ping attempts to automatically find the fastest server.',
-                min: 10,
-                max: 300,
-                suffix: ' s',
-              ),
-            ],
-          ),
-
-          const SectionHeader('VLESS'),
-          SettingsCard(
-            children: [
-              const _DeploymentTile(),
-              const MultiIntPref(
-                'vless.ports',
-                'Ports',
-                XrayConfigBuilder.httpsPorts,
-                icon: Symbols.numbers_rounded,
-              ),
-              const ChoicePref(
-                'vless.tlsFingerprint',
-                'TLS Fingerprint',
-                SettingsPage.fingerprints,
-                icon: Symbols.fingerprint_rounded,
-              ),
-              if (state.worker != null) const _CustomDomainTile(),
-              const SwitchPref(
-                'vless.customCdn.enabled',
-                'Custom CDN',
-                icon: Symbols.cloud_rounded,
-                subtitle: 'Enable for domain fronting',
-              ),
-              if (p.vless.customCdn.enabled) ...const [
-                ListPref(
-                  'vless.customCdn.addresses',
-                  'Custom CDN addresses',
-                  icon: Symbols.list_arrow_rounded,
-                  hint: 'speedtest.net\n151.101.66.219\n2a04:4e42::731',
-                  help: 'Used with the custom CDN host and SNI together.',
-                  itemValidator: validateHost,
-                ),
-                TextPref(
-                  'vless.customCdn.host',
-                  'Custom CDN host',
-                  icon: Symbols.host_rounded,
-                  allowEmpty: true,
-                  validator: validateHost,
-                ),
-                TextPref(
-                  'vless.customCdn.sni',
-                  'Custom CDN SNI',
-                  icon: Symbols.host_rounded,
-                  allowEmpty: true,
-                  validator: validateHost,
-                ),
-              ],
-              const SwitchPref(
-                'vless.ech.enabled',
-                'TLS ECH',
-                icon: Symbols.encrypted_rounded,
-                subtitle: 'Hide the real SNI',
-              ),
-              if (p.vless.ech.enabled)
-                const TextPref(
-                  'vless.ech.dns',
-                  'ECH DNS server',
-                  icon: Symbols.dns_rounded,
-                  hint: '8.8.8.8 or https://8.8.8.8/dns-query',
-                  help:
-                      'DNS server the ECH config is fetched from, an IP or a DoH with an IP host. '
-                      'DNS server should be reachable from your network and not blocked by your ISP.',
-                  validator: validateEchDns,
-                ),
-              ListTile(
-                leading: const Icon(Symbols.view_week_rounded),
-                title: const Text('TCP Fragments'),
-                subtitle: Text(_fragmentSummary(p.fragments)),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const FragmentsPage()),
-                ),
-              ),
-              TextPref(
-                'vless.upstreamProxy',
-                'Upstream TCP Proxy',
-                icon: Symbols.swap_vert_rounded,
-                hint: 'host:port',
-                help: 'Setup a upstream TCP proxy like SNI spoofing.',
-                allowEmpty: true,
-                validator: validateEndpoint,
-              ),
-              const ListPref(
-                'vless.proxyIps',
-                'Proxy IPs or domains',
-                icon: Symbols.list_arrow_rounded,
-                help:
-                    'Used by the worker to connect to Cloudflare-hosted sites. Leave empty for its '
-                    'built-in default. It is highly recommended to leave it empty, because Proxy IPs expire frequently '
-                    'while the default IPs update regularly.',
-                hint: 'proxyip.example.com\n94.1.2.3\n95.4.5.6:8443\n[2001:db8::1]\n[2001:db8::2]:8443',
-                allowEmpty: true,
-                itemValidator: validateHostPort,
-              ),
-              const SwitchPref(
-                'vless.enableTcpFastOpen',
-                'TCP Fast Open',
-                icon: Symbols.bolt_rounded,
-                subtitle: 'Enable with caution',
-              ),
-              const TextPref(
-                'vless.fallbackUrl',
-                'Fallback website',
-                icon: Symbols.eyeglasses_rounded,
-                hint: 'https://example.com',
-                help: 'Non-VPN visitors to the worker see this website instead of a 404. ',
-                allowEmpty: true,
-                validator: validateHttpsUrl,
-              ),
-              const IntPref(
-                'vless.speedTestInterval',
-                'Speed test interval (s)',
-                icon: Symbols.timer_rounded,
-                help: 'Interval between ping attempts to automatically find the fastest server.',
-                min: 10,
-                max: 300,
-                suffix: ' s',
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(
-            children: [
-              const ListPref(
-                'vless.cleanIps',
-                'Clean IPs or domains',
-                icon: Symbols.list_arrow_rounded,
-                hint: 'www.speedtest.net\n104.16.1.1\n2606:4700::6810:84e5',
-                help:
-                    'Set clean Cloudflare IPs or domains to boost connection speed. '
-                    'Include at least one IPv4 address.',
-                itemValidator: validateHost,
-                listValidator: validateCleanIps,
-              ),
-              ListTile(
-                leading: const Icon(Symbols.manage_search_rounded),
-                title: const Text('Scan clean IPs'),
-                subtitle: const Text('Find fast IPs for VLESS'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const CloudflareScannerPage(
-                      protocol: ScanProtocol.vless,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SettingsCard(children: [const _CloudflareAccountsTile()]),
-
-          const SectionHeader('SSH'),
-          SettingsCard(
-            children: [
-              ListTile(
-                leading: const Icon(Symbols.key_rounded),
-                title: const Text('SSH server'),
-                subtitle: Text(
-                  p.ssh.isConfigured
-                      ? '${p.ssh.user}@${p.ssh.host}:${p.ssh.port}'
-                      : 'Connection and settings',
-                ),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SshSettingsPage()),
-                ),
-              ),
-            ],
-          ),
-
-          const SectionHeader('Serverless'),
-          SettingsCard(
-            children: [
-              const SwitchPref(
-                'device.showServerless',
-                'Show on home screen',
-                icon: Symbols.visibility_rounded,
-                subtitle: 'Include Serverless in connection modes',
-              ),
-              ListTile(
-                leading: const Icon(Symbols.dns_rounded),
-                title: const Text('DNS servers'),
-                subtitle: const Text('DNS mode'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context)
-                    .push(MaterialPageRoute(builder: (_) => const DnsPage())),
-              ),
-              const SwitchPref(
-                'serverless.dnsSettings.fakeSniServers',
-                'Fake SNI servers',
-                icon: Symbols.encrypted_rounded,
-                subtitle: 'DNS mode',
-              ),
-              ListTile(
-                leading: const Icon(Symbols.view_week_rounded),
-                title: const Text('TCP Fragments'),
-                subtitle: const Text('Packet mode'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const FragmentsPage(section: 'serverless.'),
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Symbols.graphic_eq_rounded),
-                title: const Text('UDP Obfuscation'),
-                subtitle: const Text('Packet mode'),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const NoisesPage(section: 'serverless.'),
-                  ),
-                ),
-              ),
-              const _MitmCaTile(),
             ],
           ),
 
@@ -748,6 +421,74 @@ class AdvancedSettingsPage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Android: opens the battery optimization exemption prompt, or the system list to undo it.
+class _BatteryOptimizationTile extends StatefulWidget {
+  const _BatteryOptimizationTile();
+
+  @override
+  State<_BatteryOptimizationTile> createState() =>
+      _BatteryOptimizationTileState();
+}
+
+class _BatteryOptimizationTileState extends State<_BatteryOptimizationTile>
+    with WidgetsBindingObserver {
+  bool _exempt = false;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final exempt = await VpnChannel.isIgnoringBatteryOptimizations();
+      if (mounted) {
+        setState(() {
+          _exempt = exempt;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messenger = ScaffoldMessenger.of(context);
+    return SwitchListTile(
+      secondary: const Icon(Symbols.battery_android_frame_3_rounded),
+      title: const Text('Disable battery optimization'),
+      subtitle: const Text('Keep the VPN running in the background'),
+      value: _exempt,
+      onChanged: _loading
+          ? null
+          : (_) async {
+              try {
+                await VpnChannel.batteryOptimizationSettings();
+              } catch (e) {
+                if (!mounted) return;
+                messenger.showSnackBar(SnackBar(content: Text('$e')));
+              }
+            },
     );
   }
 }
@@ -1418,11 +1159,6 @@ class _VersionsPage extends StatelessWidget {
                     title: const Text('Psiphon tunnel core · Mod'),
                     subtitle: Text(shown(_psiphon, v?.psiphon)),
                   ),
-                  ListTile(
-                    leading: const Icon(Symbols.widgets_rounded),
-                    title: const Text('Tor Expert Bundle'),
-                    subtitle: Text(shown(_tor, v?.tor)),
-                  ),
                 ],
               ),
             ],
@@ -1554,17 +1290,11 @@ class _MasqueSniPref extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final value = state.readString('masque.sni');
-    final isAuto = MasqueSettings.isAuto(value);
     return ListTile(
       leading: const Icon(Symbols.host_rounded),
       title: const Text('SNI'),
       subtitle: Text(
-        value.isEmpty
-            ? 'Not set'
-            : isAuto
-                ? 'Auto'
-                : value,
+        state.activeMasqueSniLabel,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

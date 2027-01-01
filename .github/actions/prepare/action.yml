@@ -29,14 +29,10 @@ runs:
       shell: bash
       run: python scripts/fetch_geo.py
 
-    - name: Fetch Tor bridges
+    # Create empty tor assets directory so pubspec.yaml's asset entry stays valid without bundling Tor.
+    - name: Prepare empty tor asset placeholder
       shell: bash
-      run: python scripts/fetch_tor_bridges.py
-
-    # Tor (arch is empty on Android)
-    - name: Fetch Tor
-      shell: bash
-      run: python scripts/fetch_tor.py ${{ inputs.platform }} ${{ inputs.arch }}
+      run: mkdir -p assets/tor && echo '{}' > assets/tor/bridges.json
 
     - name: Minify worker
       shell: bash
