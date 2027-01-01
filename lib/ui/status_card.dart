@@ -419,24 +419,18 @@ final Animation<double> animation;
                           alignment: Alignment.center,
                           children: [
                             AnimatedOpacity(
-                              duration: const Duration(milliseconds: 400),
+                              duration: const Duration(milliseconds: 350),
                               opacity: status == VpnStatus.connected
                                   ? 0.96
                                   : (status == VpnStatus.connecting ||
                                             status == VpnStatus.disconnecting
-                                        ? 0.24
-                                        : 0.11),
-                              child: AnimatedScale(
-                                duration: const Duration(milliseconds: 450),
-                                scale: status == VpnStatus.connected
-                                    ? 1.04
-                                    : 0.96,
-                                child: Image.asset(
-                                  'assets/icons/pani_face_only.png',
-                                  width: 120,
-                                  height: 120,
-                                  fit: BoxFit.contain,
-                                ),
+                                        ? 0.42
+                                        : 0.14),
+                              child: Image.asset(
+                                'assets/icons/pani_face_only.png',
+                                width: 120,
+                                height: 120,
+                                fit: BoxFit.contain,
                               ),
                             ),
                             AnimatedOpacity(
