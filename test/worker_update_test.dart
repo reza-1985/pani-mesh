@@ -2,6 +2,7 @@ import 'package:bpb/models/cf_account.dart';
 import 'package:bpb/models/settings.dart';
 import 'package:bpb/services/cloudflare_api.dart';
 import 'package:bpb/services/vpn_channel.dart';
+import 'package:bpb/services/xray/models.dart';
 import 'package:bpb/state/app_state.dart';
 import 'package:bpb/ui/cf_accounts_page.dart';
 import 'package:bpb/ui/home_page.dart';

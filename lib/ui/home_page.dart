@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
 import '../services/vpn_channel.dart';
+import '../services/xray/models.dart';
 import '../state/app_state.dart';
 import 'about_pani_dialog.dart';
 import 'announcement_dialog.dart';
